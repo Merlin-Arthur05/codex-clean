@@ -36,8 +36,8 @@ import tempfile
 import time
 from pathlib import Path
 
-# Single source of truth: keep in sync with the GitHub Release tag (v1.7.0).
-VERSION = "1.9.0"
+# Single source of truth: keep in sync with the GitHub release tag.
+VERSION = "1.10.0"
 
 # Per-agent registry. Adding an agent = one entry here; nothing else branches on
 # the agent. Paths are relative to the agent home and resolved at scan time.

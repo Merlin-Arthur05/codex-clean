@@ -25,6 +25,19 @@ jobs:
       - name: Regression suite
         run: python tests/test_codex_clean.py
 
+      - name: Build distributions and verify metadata
+        shell: bash
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+
+      - name: Smoke-test installed wheel and source distribution
+        shell: bash
+        run: |
+          python tests/test_packaging.py dist/*.whl
+          python tests/test_packaging.py dist/*.tar.gz
+
       - name: Smoke scan on a throwaway home
         shell: bash
         env:
