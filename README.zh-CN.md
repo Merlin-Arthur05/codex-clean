@@ -104,7 +104,14 @@ AI 编程 Agent 的家目录里会不断堆积可再生数据。以 Codex（CLI 
 安装后的命令为 `agent-cache-clean`，支持上述五种 Agent。PyPI 的
 `codex-clean` 包名属于另一个项目，**不要**将其当作本工具安装。
 
-直接安装本仓库 GitHub Release 提供的 wheel：
+通过 [PyPI](https://pypi.org/project/agent-cache-clean/) 安装：
+
+```bash
+pipx install agent-cache-clean
+agent-cache-clean --scan
+```
+
+也可以直接安装本仓库 GitHub Release 提供的 wheel：
 
 ```bash
 pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.0/agent_cache_clean-1.10.0-py3-none-any.whl

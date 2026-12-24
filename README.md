@@ -108,7 +108,14 @@ The installed command is `agent-cache-clean`, for all five supported agents.
 The PyPI name `codex-clean` belongs to an unrelated project; do **not** install it
 expecting this tool.
 
-Install our wheel directly from the GitHub release:
+Install from [PyPI](https://pypi.org/project/agent-cache-clean/):
+
+```bash
+pipx install agent-cache-clean
+agent-cache-clean --scan
+```
+
+Or install our wheel directly from the GitHub release:
 
 ```bash
 pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.0/agent_cache_clean-1.10.0-py3-none-any.whl
