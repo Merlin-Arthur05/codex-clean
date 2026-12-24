@@ -5,3 +5,8 @@ __pycache__/
 *.bak-*
 .DS_Store
 Thumbs.db
+
+# Python distribution build outputs
+/build/
+/dist/
+*.egg-info/
