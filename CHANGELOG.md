@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.0] - 2026-12-24
+
+### Added
+- **Installable Python CLI (#20).** The distribution and installed command are
+  named `agent-cache-clean` to avoid the unrelated `codex-clean` package on PyPI.
+  Install the wheel from GitHub Releases with pipx or pip. No runtime dependencies;
+  Python 3.8+ and the standalone script/agent skill layouts remain supported.
+- Build wheel and source distributions, and smoke-test installation in clean
+  virtual environments on the CI matrix.
+- Manual PyPI Trusted Publishing workflow, with publishing separate from builds
+  and requiring project-owner authorization on PyPI.
+
+### Compatibility
+The cleanup whitelist, confirmation behavior, configuration, and all existing
+options are unchanged. Direct invocation remains `python scripts/codex_clean.py`.
+
+
 ## [1.9.0] - 2026-10-12
 
 ### Added

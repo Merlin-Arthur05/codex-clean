@@ -102,6 +102,25 @@ Verified constraints of the agents themselves, not gaps in the tool.
 
 ## Install
 
+### Install the CLI with pipx (recommended)
+
+The installed command is `agent-cache-clean`, for all five supported agents.
+The PyPI name `codex-clean` belongs to an unrelated project; do **not** install it
+expecting this tool.
+
+Install our wheel directly from the GitHub release:
+
+```bash
+pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.0/agent_cache_clean-1.10.0-py3-none-any.whl
+agent-cache-clean --scan
+```
+
+With an existing virtual environment, the same wheel URL can be installed via
+`python -m pip install <wheel-url>`. All usage examples below also work by
+replacing `python scripts/codex_clean.py` with `agent-cache-clean`.
+
+### Run from source (unchanged)
+
 ```bash
 git clone https://github.com/Merlin-Arthur05/codex-clean.git
 cd codex-clean

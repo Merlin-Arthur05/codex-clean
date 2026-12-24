@@ -1,0 +1,40 @@
+[build-system]
+requires = [
+    # Keep the build backend compatible with Python 3.8 and its license-table format.
+    "setuptools>=75.3.2,<76",
+    "wheel",
+]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agent-cache-clean"
+dynamic = ["version"]
+description = "Safe, confirm-before-clean cache and log reclaimer for AI coding agents"
+readme = "README.md"
+requires-python = ">=3.8"
+license = {file = "LICENSE"}
+dependencies = []
+keywords = ["codex", "claude-code", "pi", "opencode", "gemini", "cache", "cleanup"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.8",
+    "Topic :: System :: Systems Administration",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/Merlin-Arthur05/codex-clean"
+Issues = "https://github.com/Merlin-Arthur05/codex-clean/issues"
+Changelog = "https://github.com/Merlin-Arthur05/codex-clean/blob/main/CHANGELOG.md"
+
+[project.scripts]
+agent-cache-clean = "codex_clean:main"
+
+[tool.setuptools]
+package-dir = {"" = "scripts"}
+py-modules = ["codex_clean"]
+
+[tool.setuptools.dynamic]
+version = {attr = "codex_clean.VERSION"}
