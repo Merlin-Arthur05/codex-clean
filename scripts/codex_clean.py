@@ -37,7 +37,7 @@ import time
 from pathlib import Path
 
 # Single source of truth: keep in sync with the GitHub release tag.
-VERSION = "1.10.0"
+VERSION = "1.10.1"
 
 # Per-agent registry. Adding an agent = one entry here; nothing else branches on
 # the agent. Paths are relative to the agent home and resolved at scan time.
@@ -1320,7 +1320,6 @@ def main():
 
     results = []
     freed = 0
-    failed_items = 0
 
     if not args.json:
         print(_t("clean.title"))
@@ -1336,8 +1335,6 @@ def main():
                 ok, msg, got = delete_item(Path(it["path"]))
             # Count what actually went away, even when the item partly failed.
             freed += got
-            if not ok:
-                failed_items += 1
             results.append({"agent": it.get("agent", "codex"), "name": it["name"],
                             "kind": "delete",
                             "status": "ok" if ok else "failed",
@@ -1372,6 +1369,9 @@ def main():
                                 "message": msg})
                 if not args.json:
                     print(f"  {('✓' if ok else '✗')} {it['name']} (rebuild): {msg}")
+
+    # Every attempted operation contributes to the aggregate failure status.
+    failed_items = sum(item["status"] == "failed" for item in results)
 
     if args.json:
         print(json.dumps({

@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.10.1] - 2026-12-27
+
+### Fixed
+- Failed database VACUUM and diagnostic log rebuild operations now contribute
+  to the aggregate failure status, just like failed file deletion. A partial
+  clean returns exit code 4 in both text and JSON modes; JSON reports
+  `ok: false` and the actual count of failed items.
+- Added eleven regression assertions covering database failure reporting,
+  mixed failures, success, and preservation of synthetic database contents.
+- Fixed PyPI description links to the Chinese documentation and Agent Skills;
+  the description now includes the direct `pipx install agent-cache-clean` command.
+
+### Compatibility
+No change to the cleanup whitelist, confirmation behavior, byte accounting,
+or supported agents. The read-only scan is unchanged.
+
+
 ## [1.10.0] - 2026-12-24
 
 ### Added
