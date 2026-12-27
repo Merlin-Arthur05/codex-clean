@@ -1,13 +1,13 @@
 # codex-clean
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)]()
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/Merlin-Arthur05/codex-clean/blob/main/LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.md)
 [![CI](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml)
 
-**一个"先确认再清理"的安全工具：回收 AI 编程 Agent 自身的缓存、日志和 WAL 文件占用的磁盘空间。支持 OpenAI Codex、Claude Code 与 Pi。绝不碰你的对话记录、配置和项目文件。**
+**一个"先确认再清理"的安全工具：回收 AI 编程 Agent 自身的缓存、日志和 WAL 文件占用的磁盘空间。支持 OpenAI Codex、Claude Code、Pi、opencode 与 Gemini CLI。绝不碰你的对话记录、配置和项目文件。**
 
-[English](README.md) | 简体中文
+[English](https://github.com/Merlin-Arthur05/codex-clean/blob/main/README.md) | 简体中文
 
 `codex-clean` 只针对每个 Agent 家目录内部**可再生的、Agent 自己产生**的数据：临时下载、缓存、诊断日志及其预写日志（WAL），以及通过 `VACUUM` 回收的状态库空洞。对话历史、状态数据、登录凭证、配置文件和 Agent 可执行文件**一律不碰**。
 
@@ -22,7 +22,7 @@
 
 每个 Agent 的家目录都在运行时由其环境变量解析，缺失时回落到默认路径——没有任何一处硬编码到某台机器。
 
-> 同时打包为 [Agent Skill](#安装为技能)（提供[英文](SKILL.md)与[简体中文](SKILL.zh-CN.md)两版），Codex / Claude Code / Pi 通用：说一句"清理 agent 缓存"，它会自动扫描 → 向你确认 → 再清理。
+> 同时打包为 [Agent Skill](#安装为技能)（提供[英文](https://github.com/Merlin-Arthur05/codex-clean/blob/main/SKILL.md)与[简体中文](https://github.com/Merlin-Arthur05/codex-clean/blob/main/SKILL.zh-CN.md)两版），Codex / Claude Code / Pi 通用：说一句"清理 agent 缓存"，它会自动扫描 → 向你确认 → 再清理。
 
 ---
 
@@ -114,7 +114,7 @@ agent-cache-clean --scan
 也可以直接安装本仓库 GitHub Release 提供的 wheel：
 
 ```bash
-pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.0/agent_cache_clean-1.10.0-py3-none-any.whl
+pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.1/agent_cache_clean-1.10.1-py3-none-any.whl
 agent-cache-clean --scan
 ```
 
@@ -378,8 +378,8 @@ Python 测试通过把各 Agent 的家目录环境变量指向临时目录，永
 
 ## 许可
 
-[MIT](LICENSE) © Merlin-Arthur05
+[MIT](https://github.com/Merlin-Arthur05/codex-clean/blob/main/LICENSE) © Merlin-Arthur05
 
 ## 贡献
 
-见 [CONTRIBUTING.md](CONTRIBUTING.zh-CN.md)（[English](CONTRIBUTING.md)）。欢迎 PR——但安全契约是硬红线：不引入破坏性默认值、受保护项必须始终受保护、只用标准库。
+见 [CONTRIBUTING.md](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.zh-CN.md)（[English](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.md)）。欢迎 PR——但安全契约是硬红线：不引入破坏性默认值、受保护项必须始终受保护、只用标准库。

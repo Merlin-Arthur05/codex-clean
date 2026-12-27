@@ -686,6 +686,80 @@ def main() -> int:
     got, _ = cscan(p)
     check("T110 config cannot surface a protected path", got == set(), str(sorted(got)))
 
+    # ---------------- F10: database operations must report partial failure ----------------
+    # Use only synthetic files and explicit homes. The rebuild failure is mocked
+    # so no real diagnostic logs need to be rebuilt or deleted.
+    import sqlite3
+    dbhome = mkhome("db_failure_", [("state_5.sqlite", 22), ("logs_2.sqlite", 128)])
+    dbc = Path(dbhome) / "empty.json"
+    dbc.write_text("{}", encoding="utf-8")
+    db_env = {k: dbhome for k in ("CODEX_HOME", "CLAUDE_HOME", "PI_AGENT_HOME",
+                                  "XDG_DATA_HOME", "GEMINI_CLI_HOME")}
+    db_args = ["--config", str(dbc), "--target", "codex", "--clean", "--yes",
+               "--ignore-running", "--lang", "en"]
+    bad_db = Path(dbhome) / "state_5.sqlite"
+    original_db = bad_db.read_bytes()
+    r = run(db_args + ["--only", "state-db", "--vacuum", "--json"], db_env)
+    report = json.loads(r.stdout)
+    check("T111 failed VACUUM exits 4", r.returncode == 4, str(r.returncode))
+    check("T112 failed VACUUM reported in aggregate and item",
+          report["ok"] is False and report["failed_items"] == 1
+          and any(i["name"] == "state-db" and i["kind"] == "vacuum"
+                  and i["status"] == "failed" for i in report["items"]), str(report))
+    check("T113 failed VACUUM leaves fixture intact", bad_db.read_bytes() == original_db)
+    r = run(db_args + ["--only", "state-db", "--vacuum"], db_env)
+    check("T114 failed VACUUM exits 4 in text mode", r.returncode == 4, str(r.returncode))
+
+    # Lower the log size threshold and force a rebuild error in an isolated
+    # subprocess, never calling the actual rebuilding implementation.
+    rebuild_driver = (
+        "import sys; sys.path.insert(0, sys.argv.pop(1)); import codex_clean as cc; "
+        "cc.LOGS_REBUILD_MB = 0; "
+        "cc.rebuild_logs = lambda path: (False, 'simulated rebuild failure'); "
+        "sys.exit(cc.main())"
+    )
+    def rebuild_run(args):
+        env = {k: v for k, v in os.environ.items() if not k.startswith("CODEX_CLEAN_")}
+        env.update(db_env)
+        env["PYTHONIOENCODING"] = "utf-8"
+        return subprocess.run([PY, "-c", rebuild_driver, str(SCRIPT.parent),
+                               *db_args, *args], env=env, capture_output=True,
+                              text=True, encoding="utf-8")
+
+    r = rebuild_run(["--only", "logs-rebuild", "--rebuild-logs", "--json"])
+    report = json.loads(r.stdout)
+    check("T115 failed rebuild exits 4", r.returncode == 4, str(r.returncode))
+    check("T116 failed rebuild reported in aggregate and item",
+          report["ok"] is False and report["failed_items"] == 1
+          and any(i["name"] == "logs-rebuild" and i["kind"] == "rebuild"
+                  and i["status"] == "failed" for i in report["items"]), str(report))
+    r = rebuild_run(["--only", "logs-rebuild", "--rebuild-logs"])
+    check("T117 failed rebuild exits 4 in text mode", r.returncode == 4, str(r.returncode))
+    r = rebuild_run(["--only", "state-db,logs-rebuild", "--vacuum", "--rebuild-logs", "--json"])
+    report = json.loads(r.stdout)
+    check("T118 two database failures counted once each",
+          r.returncode == 4 and report["ok"] is False and report["failed_items"] == 2,
+          str(report))
+    check("T119 mocked rebuild leaves log fixture intact",
+          (Path(dbhome) / "logs_2.sqlite").read_bytes() == b"x" * 128)
+
+    # Successful VACUUM returns 0 and reports no failed items.
+    bad_db.unlink()
+    with sqlite3.connect(str(bad_db)) as db:
+        db.execute("CREATE TABLE fixture (value TEXT)")
+        db.execute("INSERT INTO fixture VALUES ('keep')")
+    db.close()
+    r = run(db_args + ["--only", "state-db", "--vacuum", "--json"], db_env)
+    report = json.loads(r.stdout)
+    check("T120 successful VACUUM is still success",
+          r.returncode == 0 and report["ok"] is True and report["failed_items"] == 0
+          and any(i["name"] == "state-db" and i["status"] == "ok" for i in report["items"]),
+          str(report))
+    with sqlite3.connect(str(bad_db)) as db:
+        retained = db.execute("SELECT value FROM fixture").fetchone()
+    db.close()
+    check("T121 successful VACUUM preserves database contents", retained == ("keep",))
+
     for d in _tmpdirs:
         shutil.rmtree(d, ignore_errors=True)
 
