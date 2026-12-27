@@ -1,13 +1,13 @@
 # codex-clean
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)]()
-[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](CONTRIBUTING.md)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://github.com/Merlin-Arthur05/codex-clean/blob/main/LICENSE)
+[![Python](https://img.shields.io/badge/Python-3.8%2B-blue.svg)](https://www.python.org/)
+[![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.md)
 [![CI](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml)
 
-**A safe, confirm-before-clean tool that frees disk space from AI coding agents' cache, logs, and WAL files. Supports OpenAI Codex, Claude Code, and Pi. Never touches your conversations, configs, or projects.**
+**A safe, confirm-before-clean tool that frees disk space from AI coding agents' cache, logs, and WAL files. Supports OpenAI Codex, Claude Code, Pi, opencode, and Gemini CLI. Never touches your conversations, configs, or projects.**
 
-[English](README.md) | [简体中文](README.zh-CN.md)
+[English](https://github.com/Merlin-Arthur05/codex-clean/blob/main/README.md) | [简体中文](https://github.com/Merlin-Arthur05/codex-clean/blob/main/README.zh-CN.md)
 
 `codex-clean` targets only the regenerable, self-produced data inside each agent's home directory — temporary downloads, caches, diagnostic logs and their write-ahead-logs, plus bloat in state databases via `VACUUM`. Conversation history, state data, authentication, configuration, and agent executables are **never** touched.
 
@@ -22,7 +22,7 @@
 
 Each agent's home is resolved at runtime from its environment variable, falling back to the default path — nothing is hardcoded to one machine.
 
-> Also packaged as an [Agent Skill](#install-as-a-skill) (available in [English](SKILL.md) and [简体中文](SKILL.zh-CN.md)) for Codex, Claude Code, and Pi: say *"clean my agent cache"* and it runs scan-confirm-clean for you.
+> Also packaged as an [Agent Skill](#install-as-a-skill) (available in [English](https://github.com/Merlin-Arthur05/codex-clean/blob/main/SKILL.md) and [简体中文](https://github.com/Merlin-Arthur05/codex-clean/blob/main/SKILL.zh-CN.md)) for Codex, Claude Code, and Pi: say *"clean my agent cache"* and it runs scan-confirm-clean for you.
 
 ---
 
@@ -118,7 +118,7 @@ agent-cache-clean --scan
 Or install our wheel directly from the GitHub release:
 
 ```bash
-pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.0/agent_cache_clean-1.10.0-py3-none-any.whl
+pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.1/agent_cache_clean-1.10.1-py3-none-any.whl
 agent-cache-clean --scan
 ```
 
@@ -396,8 +396,8 @@ touches real agent data.
 
 ## License
 
-[MIT](LICENSE) © Merlin-Arthur05
+[MIT](https://github.com/Merlin-Arthur05/codex-clean/blob/main/LICENSE) © Merlin-Arthur05
 
 ## Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) ([简体中文](CONTRIBUTING.zh-CN.md)). PRs welcome — but the safety contract is strict: never add destructive defaults, keep protected items protected, stay stdlib-only.
+See [CONTRIBUTING.md](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.md) ([简体中文](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.zh-CN.md)). PRs welcome — but the safety contract is strict: never add destructive defaults, keep protected items protected, stay stdlib-only.
