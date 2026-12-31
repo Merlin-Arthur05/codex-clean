@@ -13,7 +13,7 @@
  * Exit: 0 = passed (or skipped), 1 = failed.
  */
 import { createRequire } from "node:module";
-import { existsSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -50,7 +50,7 @@ const pi = await loadPi();
 if (!pi || typeof pi.discoverAndLoadExtensions !== "function") {
   console.log("SKIP  Pi is not installed (@earendil-works/pi-coding-agent not resolvable).");
   console.log("      Install it to run this test:  npm i @earendil-works/pi-coding-agent");
-  process.exit(0);
+  process.exit(process.env.CODEX_CLEAN_REQUIRE_PI === "1" ? 1 : 0);
 }
 
 if (!existsSync(EXT)) {
@@ -146,6 +146,7 @@ for (const tool of [scan, clean]) {
 // script. Even when confirmation is accepted, it only logs argv and prints
 // fixture output; it never invokes the real cleaner.
 const fixture = mkdtempSync(resolve(tmpdir(), "codex-clean-pi-"));
+const oldPythonOverride = process.env.CODEX_CLEAN_PYTHON;
 try {
   mkdirSync(resolve(fixture, "pi-extension"));
   mkdirSync(resolve(fixture, "scripts"));
@@ -163,6 +164,14 @@ try {
     "    sys.exit(4)",
     "print('fixture output')",
   ].join("\n"));
+  // Exercise an explicit interpreter path with spaces on macOS/Linux.
+  // The wrapper only delegates to the already available test Python.
+  if (process.platform !== "win32") {
+    const wrapper = resolve(fixture, "Python With Spaces");
+    writeFileSync(wrapper, '#!/bin/sh\nexec python3 "$@"\n');
+    chmodSync(wrapper, 0o700);
+    process.env.CODEX_CLEAN_PYTHON = wrapper;
+  }
   const mock = await pi.discoverAndLoadExtensions([fakeExt], fixture);
   check("fixture extension loads", (mock.errors?.length ?? 0) === 0,
     JSON.stringify(mock.errors ?? []));
@@ -221,6 +230,8 @@ try {
     }
   }
 } finally {
+  if (oldPythonOverride === undefined) delete process.env.CODEX_CLEAN_PYTHON;
+  else process.env.CODEX_CLEAN_PYTHON = oldPythonOverride;
   rmSync(fixture, { recursive: true, force: true });
 }
 

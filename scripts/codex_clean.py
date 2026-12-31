@@ -39,7 +39,7 @@ from datetime import date
 from pathlib import Path
 
 # Single source of truth: keep in sync with the GitHub release tag.
-VERSION = "1.11.0"
+VERSION = "1.11.1"
 
 # Per-agent registry. Adding an agent = one entry here; nothing else branches on
 # the agent. Paths are relative to the agent home and resolved at scan time.
@@ -1254,7 +1254,7 @@ def _running_process_names() -> set:
                 first = line.split(",")[0].strip().strip('"')
                 if first:
                     names.add(first.lower())
-        elif os.path.isdir("/proc"):
+        elif sys.platform != "darwin" and os.path.isdir("/proc"):
             for entry in os.listdir("/proc"):
                 if not entry.isdigit():
                     continue
@@ -1265,11 +1265,20 @@ def _running_process_names() -> set:
                 except OSError:
                     continue
         else:
-            out = subprocess.run(["ps", "-eo", "comm="],
-                                 capture_output=True, text=True, timeout=15)
+            # Darwin's BSD ps can return the full executable path (including
+            # spaces in .app bundle names). -ww prevents terminal-width
+            # truncation; comm excludes arguments. Use the system tool rather
+            # than a potentially shadowed PATH entry.
+            cmd = ["/bin/ps", "-axww", "-o", "comm="] if sys.platform == "darwin" else ["ps", "-eo", "comm="]
+            out = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=15)
+            if out.returncode != 0:
+                return set()
             for line in out.stdout.splitlines():
                 if line.strip():
-                    names.add(line.strip().lower())
+                    # Strip the directory, NOT the words of an executable
+                    # such as "DeepSeek Harness". Never match a substring
+                    # of a command line or a directory name.
+                    names.add(os.path.basename(line.strip()).lower())
     except Exception:
         return set()
     return names

@@ -108,7 +108,33 @@ AI 编程 Agent 的家目录里会不断堆积可再生数据。以 Codex（CLI 
 - **DSH 与 ZCode**：只匹配官方源码明确的诊断文件名，以及 DSH 搜索索引的 64 位十六进制 SHA-256 文件名及 WAL/SHM。默认保留最近 24 小时修改的文件，日期日志再保留当天及未来日期；`--age N` 可进一步收窄。DSH 索引及其伴随文件必须整组过期，请在完全退出 DSH 后清理；若进程检查发现 DSH 仍运行，即使 `--yes` 也会跳过索引清理（显式使用 `--ignore-running` 除外）；搜索时会重建索引，耗时可能增加。两者都不支持会话数据库 VACUUM 或日志库重建。ZCode 默认检查 `~/.zcode`，设置 `ZCODE_DATA_BASE_DIR=/x` 则检查 `/x/.zcode`；不自动跟踪 GUI 自定义路径、其他 CLI 日志路径或 beta 目录。若使用不同的数据/CLI 路径，可分开扫描对应根目录。
   - 依据：[DSH home 路径](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/util/home-paths/src/index.ts)、[DSH 启动日志](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/apps/cli/src/startup-diagnostics.ts)、[DSH 搜索索引](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/session-search/session-search-sqlite/README.md)、[ZCode 存储清理分类](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/services/src/storage/domain/storageCatalog.ts)、[CLI 日志](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/adapters/src/logging/index.ts)、[桌面日志](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/desktop/src/main/logger.ts)。
 
+## macOS 支持
+
+同一套纯 Python CLI 支持 Apple Silicon（arm64）与 Intel（x86_64）Mac，
+也支持 Windows 和 Linux。CI 覆盖两种 Mac 架构，并验证全部七种 Agent、
+安装后的 CLI 与 Pi 扩展。
+
+- CLI 和桌面 Agent 使用上表所列的数据目录。opencode 使用 XDG 数据与缓存
+  目录和系统临时目录（包括 macOS 的用户级 `TMPDIR`），不使用 `~/Library`
+  作为其数据根目录。
+- 运行进程检测支持含空格的 macOS App bundle 可执行文件路径，但仍属于尽力
+  检测。清理前请用 **Cmd+Q** 完全退出目标 Agent。默认用户目录不需要
+  `sudo`、完全磁盘访问权限或辅助功能权限。
+- 清理白名单保持不变：**不会**扫描 `~/Library/Application Support`、
+  `~/Library/Caches`、应用程序包、钥匙串、系统缓存或任意桌面应用配置。
+
 ## 安装
+
+macOS 用户如果已安装 [Homebrew](https://brew.sh/)，先安装
+[pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html)：
+
+```bash
+brew install pipx
+pipx ensurepath
+```
+
+重新打开终端后执行下文安装命令。macOS/Linux 直接运行脚本时，请将示例
+中的 `python` 替换为 `python3`，要求 Python 3.8+。
 
 ### 通过 pipx 安装 CLI（推荐）
 
@@ -125,7 +151,7 @@ agent-cache-clean --scan
 也可以直接安装本仓库 GitHub Release 提供的 wheel：
 
 ```bash
-pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.11.0/agent_cache_clean-1.11.0-py3-none-any.whl
+pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.11.1/agent_cache_clean-1.11.1-py3-none-any.whl
 agent-cache-clean --scan
 ```
 
@@ -257,7 +283,7 @@ VACUUM 的 `actual_bytes` 是**实测收缩量**（`VACUUM` 前后主库 + WAL +
 
 ### 进程占用检查
 
-清理前，工具会检查所选 Agent 是否仍在运行。运行中的进程可能仍持有被删文件的句柄，磁盘空间要等它退出后才真正释放。命中时仅打印告警——`--json` 模式下输出到 stderr，以保证 stdout 可被解析。交互模式会请你确认；`--yes` 则只告警并继续，因此无人值守任务永不被阻塞。用 `--ignore-running` 可完全跳过该检查。检测为尽力而为且仅用标准库（Windows 用 `tasklist`，Linux 读 `/proc`，macOS 用 `ps`）：若检测失败则不上报任何结果，清理照常进行。
+清理前，工具会检查所选 Agent 是否仍在运行。运行中的进程可能仍持有被删文件的句柄，磁盘空间要等它退出后才真正释放。命中时仅打印告警——`--json` 模式下输出到 stderr，以保证 stdout 可被解析。交互模式会请你确认；`--yes` 则告警并继续，但检测到 DSH 运行时会跳过其搜索索引清理。用 `--ignore-running` 可完全跳过该检查。检测为尽力而为且仅用标准库（Windows 用 `tasklist`，Linux 读 `/proc`，macOS 用 `ps`）：若检测失败则不上报任何结果，清理照常进行。
 
 ### 符号链接与如实上报
 
@@ -320,7 +346,7 @@ pi install git:github.com/Merlin-Arthur05/codex-clean
 - **工具** —— `agent_cache_scan`、`agent_cache_clean`、`agent_cache_targets`
 - **命令** —— `/clean-agents`（扫描 → 确认 → 清理）
 
-该扩展是一层薄封装，实际调用同一个 Python 脚本，因此在各 Agent 中行为完全一致。它会在运行时探测 `python3` / `py -3` / `python`，绝不假定固定的解释器路径。
+该扩展是一层薄封装，实际调用同一个 Python 脚本，因此在各 Agent 中行为完全一致。它会在运行时探测 `python3` / `py -3` / `python`，无需固定解释器路径。macOS 上若 PATH 中没有可用的 Python 3.8+，还会尝试 Homebrew 的标准路径。也可通过 `CODEX_CLEAN_PYTHON` 指定解释器的完整路径（支持空格）。
 
 ## 路线图
 

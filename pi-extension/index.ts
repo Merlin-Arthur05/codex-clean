@@ -24,6 +24,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 import { Type } from "typebox";
 import { spawn } from "node:child_process";
 import { access, constants } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -45,11 +46,18 @@ type RunResult = { code: number; stdout: string; stderr: string };
  */
 function pythonCandidates(): string[][] {
   if (process.env.CODEX_CLEAN_PYTHON) {
-    return [process.env.CODEX_CLEAN_PYTHON.split(" ").filter(Boolean)];
+    const override = process.env.CODEX_CLEAN_PYTHON.trim();
+    // An actual path is one executable, even in a directory with spaces.
+    // Keep the existing argv-prefix form (for example "py -3") otherwise.
+    return [existsSync(override) ? [override] : override.split(/\s+/).filter(Boolean)];
   }
   return process.platform === "win32"
     ? [["py", "-3"], ["python"], ["python3"], ["py"]]
-    : [["python3"], ["python"]];
+    : process.platform === "darwin"
+      // GUI apps may launch with a minimal PATH. Respect PATH first, then
+      // try the standard Apple Silicon and Intel Homebrew locations.
+      ? [["python3"], ["python"], ["/opt/homebrew/bin/python3"], ["/usr/local/bin/python3"]]
+      : [["python3"], ["python"]];
 }
 
 /** Spawn one command and collect its output. */
@@ -83,20 +91,22 @@ let cachedPython: string[] | null = null;
  *
  * A candidate is rejected unless it reports a Python version, which excludes
  * Windows store aliases and unrelated `python`-named executables. The probe
- * runs `<cand> -c "import sys;print(sys.version_info[0])"`, so no script is
+ * verifies Python 3.8 or newer, so no unsupported interpreter is selected.
+ * It runs a short inline probe, so no script is
  * executed and nothing is written anywhere.
  */
 async function resolvePython(cwd: string, signal?: AbortSignal): Promise<string[] | null> {
   if (cachedPython) return cachedPython;
   for (const cand of pythonCandidates()) {
     const [cmd, ...pre] = cand;
+    if (!cmd) continue;
     const probe = await spawnOnce(
       cmd,
-      [...pre, "-c", "import sys;print(sys.version_info[0])"],
+      [...pre, "-c", "import sys;print(int((3, 8) <= sys.version_info[:2] < (4, 0)))"],
       cwd,
       signal,
     );
-    if (probe.code === 0 && /^3\s*$/.test(probe.stdout.trim())) {
+    if (probe.code === 0 && /^1\s*$/.test(probe.stdout.trim())) {
       cachedPython = cand;
       return cand;
     }
@@ -123,7 +133,7 @@ async function runScript(
       code: -1,
       stdout: "",
       stderr:
-        "No working Python 3 interpreter found. Install Python 3, or set " +
+        "No working Python 3.8+ interpreter found. Install Python 3.8+, or set " +
         "CODEX_CLEAN_PYTHON to its full path.",
     };
   }

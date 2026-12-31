@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.1] - 2026-12-31
+
+### Fixed
+- macOS process detection reads untruncated BSD ps executable names and matches
+  the basename, including app-bundle paths with spaces. Failed probes are ignored.
+- Pi can use an explicit Python path containing spaces and requires Python 3.8+;
+  macOS also probes standard Homebrew interpreter locations when needed.
+
+### Added
+- macOS Apple Silicon and Intel installation guidance and native integration
+  tests for the seven agent homes, cleanup, protected files and live process detection.
+- Modern Python and real Pi-loader coverage on both Mac architectures.
+
+### Compatibility
+No expansion of the deletion whitelist or desktop application profile paths.
+Existing Windows, Linux and macOS CLI commands remain compatible.
+
 ## [1.11.0] - 2026-12-31
 
 ### Added
