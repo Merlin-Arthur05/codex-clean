@@ -86,13 +86,15 @@ class MacOSIntegration(unittest.TestCase):
 
     def test_native_ps_recognizes_app_bundle_executable(self):
         # Copy a benign system executable to a fake .app path. No real AI
-        # agent or GUI is launched. Preserve the executable's binary signature.
+        # agent or GUI is launched. Copy only executable bytes, not macOS
+        # system-file metadata (copy2 may try to copy restricted flags).
         sys.path.insert(0, str(SCRIPT.parent))
         import codex_clean as cleaner
         with tempfile.TemporaryDirectory(prefix="mac-app-fixture-") as tmp:
             executable = Path(tmp) / "DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness"
             executable.parent.mkdir(parents=True)
-            shutil.copy2("/bin/sleep", executable)
+            shutil.copyfile("/bin/sleep", executable)
+            executable.chmod(0o700)
             proc = subprocess.Popen([str(executable), "30"])
             try:
                 for _ in range(30):
