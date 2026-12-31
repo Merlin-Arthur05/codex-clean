@@ -5,7 +5,7 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.md)
 [![CI](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml)
 
-**A safe, confirm-before-clean tool that frees disk space from AI coding agents' cache, logs, and WAL files. Supports OpenAI Codex, Claude Code, Pi, opencode, and Gemini CLI. Never touches your conversations, configs, or projects.**
+**A safe, confirm-before-clean tool that frees disk space from AI coding agents' cache, logs, and WAL files. Supports OpenAI Codex, Claude Code, Pi, opencode, Gemini CLI, DeepSeek Harness (DSH), and ZCode. Never touches your conversations, configs, or projects.**
 
 [English](https://github.com/Merlin-Arthur05/codex-clean/blob/main/README.md) | [简体中文](https://github.com/Merlin-Arthur05/codex-clean/blob/main/README.zh-CN.md)
 
@@ -18,6 +18,8 @@
 | **Pi** | `~/.pi/agent` (`PI_AGENT_HOME`) | `--target pi` |
 | **opencode** | `~/.local/share/opencode` (`XDG_DATA_HOME`) | `--target opencode` |
 | **Gemini CLI** | `~/.gemini` (`GEMINI_CLI_HOME`) | `--target gemini` |
+| **DeepSeek Harness (DSH)** | `~/.dsh` (`DSH_HOME`) | `--target dsh` |
+| **ZCode** | `~/.zcode` (`ZCODE_DATA_BASE_DIR` is its parent) | `--target zcode` |
 | *all of the above* | — | `--target all` |
 
 Each agent's home is resolved at runtime from its environment variable, falling back to the default path — nothing is hardcoded to one machine.
@@ -28,7 +30,7 @@ Each agent's home is resolved at runtime from its environment variable, falling 
 
 ## Supported agents
 
-`codex-clean` handles **five agents** today, each with the same scan -> confirm -> clean flow and protected-list safety contract. Adding another is a single entry in the `AGENTS` registry — differences are **data, not branches**.
+`codex-clean` handles **seven agents** today, each with the same scan -> confirm -> clean flow and protected-list safety contract. Adding another is a single entry in the `AGENTS` registry — differences are **data, not branches**.
 
 | Agent | Status | What gets cleaned |
 |---|---|---|
@@ -37,6 +39,8 @@ Each agent's home is resolved at runtime from its environment variable, falling 
 | **Pi** | Supported | `~/.pi/agent` cache, tmp, logs, debug log |
 | **opencode** | Supported | `log/`, `cache/`, `tmp/`, and `opencode.db` WAL |
 | **Gemini CLI** | Supported | `~/.gemini` `tmp/` (scratch files and downloaded binaries) |
+| **DSH** | Supported | Old startup diagnostics and disposable session-search index |
+| **ZCode** | Supported | Old CLI and desktop daily diagnostic logs |
 
 ## Not a generic computer cleaner
 
@@ -75,6 +79,8 @@ Everything below sits inside the selected agent's home. Anything not listed is p
 | **Pi** | `cache/`, `tmp/`, `logs/`, `pi-debug.log` | auto-discovered | not applicable |
 | **opencode** | `log/`, `cache/`, `tmp/` | `opencode.db` (WAL) | not applicable |
 | **Gemini CLI** | `tmp/` | auto-discovered | not applicable |
+| **DSH** | `logs/startup-*.log`, specific files in `cache/session-search/` | not applicable | not applicable |
+| **ZCode** | `cli/log/zcode-YYYY-MM-DD.jsonl`, `v2/logs/YYYY-MM-DD.log` | not applicable | not applicable |
 
 - **VACUUM** runs `PRAGMA wal_checkpoint(TRUNCATE)` + `VACUUM`: data is preserved, only space is reclaimed.
 - **Auto-discovered** means the scan globs `*.sqlite` / `*.sqlite3` / `*.db` in the agent's home at scan time, rather than relying on a hardcoded list. If an agent has no databases, the flag reports "not applicable" instead of failing.
@@ -89,6 +95,8 @@ Every agent's own protected set, enforced by the registry:
 - **Pi** — `sessions/` (conversations), `skills/`, `npm/` (**user-installed packages**), `git/`, `bin/`, `tools/`, `prompts/`, `themes/`, `settings.json`, `trust.json`, `auth.json`, `models.json`, `AGENTS.md`, `SYSTEM.md`
 - **opencode** — `repos/` (cloned user repos), `config/`, `state/` (lock files), `auth.json`
 - **Gemini CLI** — `settings.json`, `oauth_creds.json`, `google_accounts.json`, `trustedFolders.json`, `commands/`, `skills/`, `agents/`, `policies/`, and the chat history that shares `~/.gemini` — only `tmp/` is regenerable, so everything else is protected
+- **DSH** — session records, `storages/` (including session projections), `profiles/`, credentials, installed plugins and skills remain protected; the search index is a separate disposable copy.
+- **ZCode** — session databases, task/tool outputs, attachments, general caches, plugins, configuration and credentials are never cleaned. Upstream explicitly classifies generic caches/tool outputs as not cleanable.
 - **All agents** — data *inside* state databases (VACUUM only, never deletion), and your project files & work directories
 
 ### Known limitations
@@ -100,11 +108,14 @@ Verified constraints of the agents themselves, not gaps in the tool.
 - **opencode's paths surprise people on Windows.** opencode resolves its directories with `xdg-basedir@5.1.0`, which has **no** macOS/Windows fallback, so the XDG roots are used verbatim on every platform: the data directory is `~/.local/share/opencode`, *not* `%LOCALAPPDATA%`. Its cache and temp directories live under separate roots (`XDG_CACHE_HOME` and the OS temp dir), which is why the registry supports multiple roots for this agent.
 - **Pi's cleanable set is best-effort.** Pi's own source documents only user data under `~/.pi/agent` (`sessions/`, `skills/`, `npm/` = user-installed packages, `extensions/`, plus settings). `cache/` / `tmp/` / `logs/` are offered because they are universally regenerable and are only touched if they actually exist; the protected list guarantees user data never is.
 
+- **DSH and ZCode**: only verified diagnostic filenames and DSH's SHA-256-named disposable SQLite search index files (including WAL/SHM) are eligible. Files modified within the last 24 hours are always preserved, dated logs also preserve today/future dates, and `--age N` can narrow further. All files in a search-index group must be old; completely quit DSH first. If the best-effort process probe detects DSH, index cleanup is skipped even with `--yes` (unless `--ignore-running` was explicitly set). Search rebuilds its index as needed, which may take time. Neither target supports VACUUM of session databases or log-DB rebuild. ZCode scans `~/.zcode` by default, or `/x/.zcode` when `ZCODE_DATA_BASE_DIR=/x`; it does not auto-discover custom GUI paths, alternate CLI logger paths or beta directories. Scan different roots separately when needed.
+  - Sources: [DSH home paths](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/util/home-paths/src/index.ts), [DSH startup diagnostics](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/apps/cli/src/startup-diagnostics.ts), [DSH search index](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/session-search/session-search-sqlite/README.md), [ZCode storage catalog](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/services/src/storage/domain/storageCatalog.ts), [CLI logger](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/adapters/src/logging/index.ts), [desktop logger](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/desktop/src/main/logger.ts).
+
 ## Install
 
 ### Install the CLI with pipx (recommended)
 
-The installed command is `agent-cache-clean`, for all five supported agents.
+The installed command is `agent-cache-clean`, for all seven supported agents.
 The PyPI name `codex-clean` belongs to an unrelated project; do **not** install it
 expecting this tool.
 
@@ -118,7 +129,7 @@ agent-cache-clean --scan
 Or install our wheel directly from the GitHub release:
 
 ```bash
-pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.1/agent_cache_clean-1.10.1-py3-none-any.whl
+pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.11.0/agent_cache_clean-1.11.0-py3-none-any.whl
 agent-cache-clean --scan
 ```
 
@@ -280,28 +291,30 @@ already returned instead of issuing a separate `stat` per file — measured **~3
 
 ## Install as a Skill
 
-`codex-clean` ships a single `SKILL.md` that follows the **Agent Skills open standard**, so the same body works in Codex, Claude Code, and Pi. Only the install path and the frontmatter differ:
+`codex-clean` ships English (`SKILL.md`) and Simplified Chinese (`SKILL.zh-CN.md`) instructions that follow the **Agent Skills open standard**. Install exactly one language as the active `SKILL.md` in each skill folder, together with the Python helper in `scripts/`.
 
-| Agent | Install path | Invoke with |
+| Agent | Install path (fresh install) | Invoke with |
 |---|---|---|
-| **Codex** | `~/.codex/skills/codex-clean/` | *"clean Codex cache"* |
+| **Codex** | `~/.agents/skills/codex-clean/` | *"clean Codex cache"* |
 | **Claude Code** | `~/.claude/skills/codex-clean/` | **`/codex-clean`** |
 | **Pi** | `~/.pi/agent/skills/codex-clean/` | *"clean my agent cache"* |
 
+Run from the repository root. For Chinese, replace the **source** `SKILL.md` in the copy commands with `SKILL.zh-CN.md`; keep the destination filename `SKILL.md` in either language. For an existing Codex install under `~/.codex/skills/codex-clean/`, use that existing path instead of creating a duplicate. See [Codex's current skill locations](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills).
+
 ```bash
 # Codex
-mkdir -p ~/.codex/skills/codex-clean
-cp SKILL.md ~/.codex/skills/codex-clean/       # or SKILL.zh-CN.md for Chinese
-cp -r scripts ~/.codex/skills/codex-clean/
+mkdir -p ~/.agents/skills/codex-clean
+cp SKILL.md ~/.agents/skills/codex-clean/SKILL.md
+cp -r scripts ~/.agents/skills/codex-clean/
 
 # Claude Code — the directory name becomes the slash command
 mkdir -p ~/.claude/skills/codex-clean
-cp SKILL.md ~/.claude/skills/codex-clean/      # add `allowed-tools: Bash, Read` to frontmatter
+cp SKILL.md ~/.claude/skills/codex-clean/SKILL.md
 cp -r scripts ~/.claude/skills/codex-clean/
 
 # Pi
 mkdir -p ~/.pi/agent/skills/codex-clean
-cp SKILL.md ~/.pi/agent/skills/codex-clean/
+cp SKILL.md ~/.pi/agent/skills/codex-clean/SKILL.md
 cp -r scripts ~/.pi/agent/skills/codex-clean/
 ```
 
