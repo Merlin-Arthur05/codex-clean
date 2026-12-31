@@ -916,6 +916,33 @@ def main() -> int:
           r.returncode == 0 and rep["actual_freed_bytes"] == 350 and
           {i["agent"] for i in rep["items"]} == {"dsh","zcode"} and
           not all_dsh.exists() and not all_z.exists())
+    # Windows DirEntry.stat returns zero inode/device/link count. Exercise the
+    # restricted walk with a DirEntry facade that supplies those zero fields.
+    from contextlib import contextmanager
+    from unittest.mock import patch
+    import types
+    real_scandir = os.scandir
+    @contextmanager
+    def windows_scandir(root):
+        with real_scandir(root) as entries:
+            yield [types.SimpleNamespace(name=e.name, path=e.path,
+                         stat=lambda **kw: types.SimpleNamespace(st_nlink=0, st_dev=0, st_ino=0))
+                   for e in entries]
+    with patch.object(_ccx.os, "scandir", windows_scandir):
+        restricted = _ccx._restricted_stats(dh2, dh2 / "logs",
+                                             _ccx.AGENTS["dsh"]["restricted"]["dsh-startup-logs"], 0)
+    check("T140 restricted scan obtains real identity instead of Windows DirEntry zeros",
+          restricted is not None and len(restricted[0]) == 1 and restricted[0][0][1].st_size == 100)
+    # Hard-linked matching names are not reclaimable and must stay untouched.
+    try:
+        linked = dh2 / "logs" / startup.replace("123456789abc", "123456789abd")
+        os.link(failure, linked)
+        rows = json.loads(run(["--scan", "--target", "dsh", "--json"], {"DSH_HOME":str(dh2)}).stdout)
+        check("T141 hard-linked diagnostic files are not counted", all(i["size_bytes"] == 0 for i in rows))
+        run(["--clean", "--yes", "--target", "dsh", "--ignore-running"], {"DSH_HOME":str(dh2)})
+        check("T142 hard-linked diagnostic files survive", failure.read_bytes() == linked.read_bytes() == b"x"*100)
+    except (OSError, NotImplementedError) as e:
+        print("  SKIP  hard-link checks (platform privileges):", type(e).__name__)
     for d in _tmpdirs:
         shutil.rmtree(d, ignore_errors=True)
 

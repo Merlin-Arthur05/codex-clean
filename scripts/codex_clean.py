@@ -757,7 +757,10 @@ def _restricted_stats(home: Path, path: Path, pattern: str, days: int):
                     continue
                 fields = match.groupdict()
                 group = fields.get("group") or e.name
-                st = e.stat(follow_symlinks=False)
+                # DirEntry.stat returns zero st_ino/st_dev/st_nlink on Windows.
+                # Obtain actual file identity/link count without following links;
+                # restricted scopes enumerate only a few known filenames.
+                st = Path(e.path).lstat()
                 if not _plain_path(st) or st.st_nlink != 1:
                     blocked.add(group)
                     continue
