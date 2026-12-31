@@ -6,7 +6,7 @@ Run:  python tests/test_codex_clean.py
 Exit: 0 = all passed, 1 = at least one failure.
 
 The suite never touches a real agent home: every case points CODEX_HOME /
-CLAUDE_HOME / PI_AGENT_HOME at a throwaway temp directory.
+CLAUDE_HOME / PI_AGENT_HOME and every other agent root at a throwaway temp directory.
 """
 from __future__ import annotations
 
@@ -53,9 +53,9 @@ def run(args, home=None):
     # named one, so no invocation can ever touch a real agent home.
     _fb = _fallback_home()
     for _var in ("CODEX_HOME", "CLAUDE_HOME", "PI_AGENT_HOME",
-                 "XDG_DATA_HOME", "GEMINI_CLI_HOME"):
-        if not env.get(_var):
-            env[_var] = _fb
+                 "XDG_DATA_HOME", "XDG_CACHE_HOME", "OPENCODE_TMPDIR",
+                 "GEMINI_CLI_HOME", "DSH_HOME", "ZCODE_DATA_BASE_DIR"):
+        env[_var] = (home or {}).get(_var, _fb)
     return subprocess.run([PY, str(SCRIPT), *args], capture_output=True,
                           text=True, encoding="utf-8", env=env)
 
@@ -298,7 +298,7 @@ def main() -> int:
     # ---------------- F4: --list-targets ----------------
     tgt = json.loads(run(["--list-targets", "--json"]).stdout)
     check("T39 --list-targets JSON lists every agent",
-          {t["name"] for t in tgt} == {"codex", "claude-code", "pi", "opencode", "gemini"},
+          {t["name"] for t in tgt} == {"codex", "claude-code", "pi", "opencode", "gemini", "dsh", "zcode"},
           str(sorted(t["name"] for t in tgt)))
     r = run(["--list-targets", "--lang", "en"])
     check("T40 --list-targets text mode prints agents + capabilities",
@@ -315,10 +315,10 @@ def main() -> int:
     ritems = json.loads(run(["--scan", "--json", "--target", "all"], allenv).stdout)
     ags = {i["agent"] for i in ritems}
     check("T41 --target all covers every agent",
-          ags == {"codex", "claude-code", "pi", "opencode", "gemini"}, str(sorted(ags)))
+          ags == {"codex", "claude-code", "pi", "opencode", "gemini", "dsh", "zcode"}, str(sorted(ags)))
     r = run(["--scan", "--target", "all", "--lang", "en"], allenv)
     check("T42 --target all prints one section per agent",
-          r.stdout.count("directory:") >= 5, r.stdout[:120])
+          r.stdout.count("directory:") >= 7, r.stdout[:120])
     r = run(["--clean", "--yes", "--target", "all", "--json"], allenv)
     check("T43 --target all clean runs without crashing", r.returncode == 0,
           r.stderr[:150])
@@ -760,6 +760,189 @@ def main() -> int:
     db.close()
     check("T121 successful VACUUM preserves database contents", retained == ("keep",))
 
+    # ---------------- F11: DSH and ZCode, exact filename whitelists ----------------
+    import time
+    from datetime import date
+    old = time.time() - 4 * 86400
+    today = date.today().isoformat()
+    startup = "startup-2025-01-01T12-34-56.789Z-12345678-1234-1234-1234-123456789abc.log"
+    today_startup = startup.replace("2025-01-01", today)
+    key = "a" * 64 + ".sqlite"
+    fresh_key = "b" * 64 + ".sqlite"
+    dh = Path(mkhome("dsh_home_", []))
+    zb = Path(mkhome("zcode_base_", []))
+    zh = zb / ".zcode"
+    newenv = {"DSH_HOME": str(dh), "ZCODE_DATA_BASE_DIR": str(zb)}
+    def aged(root, rel, size, stamp=old):
+        p = mk(root, rel, size)
+        os.utime(p, (stamp, stamp))
+        return p
+    old_dsh = [aged(dh, "logs/" + startup, 120),
+               aged(dh, "cache/session-search/" + key, 1000),
+               aged(dh, "cache/session-search/" + key + "-wal", 500),
+               aged(dh, "cache/session-search/" + key + "-shm", 50)]
+    keep_dsh = [aged(dh, "logs/" + today_startup, 100),
+                aged(dh, "logs/user.log", 100),
+                aged(dh, "logs/nested/" + startup, 100),
+                aged(dh, "cache/session-search/" + fresh_key, 100),
+                aged(dh, "cache/session-search/" + fresh_key + "-wal", 50, time.time()),
+                aged(dh, "cache/session-search/config.json", 100),
+                aged(dh, "storages/session_projcache/sessions/keep.json", 100),
+                aged(dh, "sessions/session.v4.jsonl.zstd", 100),
+                aged(dh, ".credentials.yaml", 100),
+                aged(dh, "profiles/main/node_modules/user-pkg/index.js", 100)]
+    old_z = [aged(zh, "cli/log/zcode-2025-01-01.jsonl", 230),
+             aged(zh, "v2/logs/2025-01-01.log", 340)]
+    keep_z = [aged(zh, "cli/log/zcode-" + today + ".jsonl", 100),
+              aged(zh, "v2/logs/" + today + ".log", 100),
+              aged(zh, "v2/logs/2025-01-02.log", 100, time.time()),
+              aged(zh, "cli/log/other-2025-01-01.jsonl", 100),
+              aged(zh, "v2/logs/2025-02-31.log", 100),
+              aged(zh, "v2/logs/credentials.json", 100),
+              aged(zh, "v2/logs/nested/2025-01-01.log", 100),
+              aged(zh, "cli/db/db.sqlite", 100),
+              aged(zh, "cli/artifacts/keep.png", 100),
+              aged(zh, "cli/plugins/cache/keep", 100),
+              aged(zh, "v2/sessions/keep.json", 100),
+              aged(zh, "v2/tasks-index.sqlite", 100),
+              aged(zh, "v2/crash/live/keep.log", 100),
+              aged(zh, "v2/provider_config.json", 100),
+              aged(zh, "cache/keep.bin", 100),
+              aged(zh, "tmp/keep.bin", 100),
+              aged(zb, "v2/logs/2025-01-01.log", 100)]
+    paths_before = {p: p.read_bytes() for p in old_dsh + old_z + keep_dsh + keep_z}
+    def scan_new(target, *args):
+        return json.loads(run(["--target", target, "--scan", "--json", "--lang", "en", *args], newenv).stdout)
+    dscan = {i["name"]: i for i in scan_new("dsh")}
+    zscan = {i["name"]: i for i in scan_new("zcode")}
+    check("T122 DSH direct home and exact restricted items",
+          set(dscan) == {"dsh-startup-logs", "dsh-search-cache"} and
+          Path(dscan["dsh-search-cache"]["path"]) == dh / "cache/session-search")
+    check("T123 ZCode DATA_BASE_DIR appends .zcode",
+          set(zscan) == {"zcode-cli-logs", "zcode-desktop-logs"} and
+          Path(zscan["zcode-cli-logs"]["path"]) == zh / "cli/log")
+    check("T124 DSH scans only dated startup diagnostics and full old search group",
+          dscan["dsh-startup-logs"]["size_bytes"] == 120 and
+          dscan["dsh-search-cache"]["size_bytes"] == 1550 and
+          dscan["dsh-search-cache"]["eligible_files"] == 3)
+    check("T125 ZCode retains today, recent, unknown and nested files",
+          zscan["zcode-cli-logs"]["size_bytes"] == 230 and
+          zscan["zcode-desktop-logs"]["size_bytes"] == 340)
+    check("T126 new agents default to 1 day minimum age",
+          all(i["planned_action"]["age_filter_days"] == 1 for i in [*dscan.values(), *zscan.values()]))
+    check("T127 stricter --age reduces eligible files",
+          all(i["size_bytes"] == 0 for t in ("dsh","zcode") for i in scan_new(t, "--age", "7")))
+    check("T128 scan leaves every file unchanged",
+          all(p.read_bytes() == b for p,b in paths_before.items()))
+    check("T129 neither new agent discovers or vacuums user DBs",
+          all(i["kind"] == "delete" for target in ("dsh","zcode")
+              for i in scan_new(target, "--vacuum", "--rebuild-logs")))
+    for t, expected in (("dsh",1670),("zcode",570)):
+        dp = json.loads(run(["--target", t, "--clean", "--yes", "--dry-run", "--json",
+                             "--ignore-running", "--lang", "en"], newenv).stdout)
+        check("T130 " + t + " dry-run uses restricted estimate",
+              dp["dry_run"] and dp["estimated_bytes"] == expected)
+    check("T131 dry-runs leave files intact", all(p.read_bytes() == b for p,b in paths_before.items()))
+    for t, expected, gone in (("dsh",1670,old_dsh),("zcode",570,old_z)):
+        result = run(["--target", t, "--clean", "--yes", "--json", "--vacuum", "--rebuild-logs",
+                      "--ignore-running", "--lang", "en"], newenv)
+        rep = json.loads(result.stdout)
+        check("T132 " + t + " confirmed clean matches measured estimate",
+              result.returncode == 0 and rep["ok"] and rep["actual_freed_bytes"] == expected
+              and all(not p.exists() for p in gone), str(rep))
+    check("T133 all protected, recent and non-whitelisted files remain byte-identical",
+          all(p.read_bytes() == paths_before[p] for p in keep_dsh + keep_z))
+    check("T134 all registered agents include both new targets",
+          {"dsh", "zcode"} <= {i["agent"] for i in scan_new("all")})
+    # Directory links/junctions must never redirect the restricted walker.
+    external = Path(mkhome("external_log_", []))
+    outside_log = aged(external, "log/zcode-2025-01-01.jsonl", 777)
+    outside_desktop = aged(external, "2025-01-01.log", 888)
+    link_base = Path(mkhome("linked_zcode_", []))
+    (link_base / ".zcode").mkdir()
+    try:
+        (link_base / ".zcode/cli").symlink_to(external, target_is_directory=True)
+        # A link at the log directory itself also must be skipped.
+        (link_base / ".zcode/v2").mkdir()
+        (link_base / ".zcode/v2/logs").symlink_to(external, target_is_directory=True)
+        result = json.loads(run(["--target", "zcode", "--scan", "--json"],
+                                {"ZCODE_DATA_BASE_DIR": str(link_base)}).stdout)
+        check("T135 linked log dir and linked ancestor are not traversed",
+              all(not i["exists"] and i["size_bytes"] == 0 for i in result))
+        run(["--target", "zcode", "--clean", "--yes", "--ignore-running"],
+            {"ZCODE_DATA_BASE_DIR": str(link_base)})
+        check("T136 linked outside file never removed", outside_log.read_bytes() == b"x" * 777 and outside_desktop.read_bytes() == b"x" * 888)
+    except (OSError, NotImplementedError) as e:
+        print("  SKIP  symlink checks (platform privileges):", type(e).__name__)
+    # A simulated unlink failure is surfaced without deleting other files.
+    dh2 = Path(mkhome("dsh_fail_", []))
+    failure = aged(dh2, "logs/" + startup, 100)
+    driver = (
+        "import sys; from pathlib import Path; sys.path.insert(0, sys.argv.pop(1)); "
+        "import codex_clean as cc; from unittest.mock import patch; "
+        "p=patch.object(Path,'unlink',side_effect=PermissionError('fixture')); p.start(); "
+        "sys.exit(cc.main())"
+    )
+    env = {**os.environ, "DSH_HOME": str(dh2), "PYTHONIOENCODING": "utf-8"}
+    result = subprocess.run([PY,"-c",driver,str(SCRIPT.parent),"--target","dsh","--clean","--yes",
+                             "--json","--ignore-running","--lang","en"],env=env,capture_output=True,
+                            text=True,encoding="utf-8")
+    rep = json.loads(result.stdout)
+    check("T137 restricted unlink failure returns exit 4 and preserves fixture",
+          result.returncode == 4 and rep["failed_items"] == 1 and rep["actual_freed_bytes"] == 0
+          and failure.read_bytes() == b"x"*100, str(rep))
+
+    # Even --yes cannot remove a DSH index if the process probe identifies DSH.
+    busy_home = Path(mkhome("dsh_busy_", []))
+    busy_cache = aged(busy_home, "cache/session-search/" + key, 100)
+    busy_driver = (
+        "import sys; sys.path.insert(0,sys.argv.pop(1)); import codex_clean as cc; "
+        "cc.running_agents=lambda targets:[('DeepSeek Harness',['dsh'])]; sys.exit(cc.main())"
+    )
+    env = {**os.environ, "DSH_HOME": str(busy_home), "PYTHONIOENCODING": "utf-8"}
+    result = subprocess.run([PY,"-c",busy_driver,str(SCRIPT.parent),"--target","dsh","--clean","--yes",
+                             "--json","--lang","en"],
+                            env=env,capture_output=True,text=True,encoding="utf-8")
+    report = json.loads(result.stdout)
+    check("T138 known running DSH index is not removed even with --yes",
+          result.returncode == 4 and report["failed_items"] == 1 and busy_cache.read_bytes() == b"x"*100)
+
+    # --target all actually deletes new eligible logs as well as existing targets.
+    all_dsh = aged(dh, "logs/" + startup, 120)
+    all_z = aged(zh, "cli/log/zcode-2025-01-01.jsonl", 230)
+    r = run(["--target","all","--clean","--yes","--json","--only","dsh,zcode","--ignore-running"],newenv)
+    rep = json.loads(r.stdout)
+    check("T139 all target uses both new restricted delete rules",
+          r.returncode == 0 and rep["actual_freed_bytes"] == 350 and
+          {i["agent"] for i in rep["items"]} == {"dsh","zcode"} and
+          not all_dsh.exists() and not all_z.exists())
+    # Windows DirEntry.stat returns zero inode/device/link count. Exercise the
+    # restricted walk with a DirEntry facade that supplies those zero fields.
+    from contextlib import contextmanager
+    from unittest.mock import patch
+    import types
+    real_scandir = os.scandir
+    @contextmanager
+    def windows_scandir(root):
+        with real_scandir(root) as entries:
+            yield [types.SimpleNamespace(name=e.name, path=e.path,
+                         stat=lambda **kw: types.SimpleNamespace(st_nlink=0, st_dev=0, st_ino=0))
+                   for e in entries]
+    with patch.object(_ccx.os, "scandir", windows_scandir):
+        restricted = _ccx._restricted_stats(dh2, dh2 / "logs",
+                                             _ccx.AGENTS["dsh"]["restricted"]["dsh-startup-logs"], 0)
+    check("T140 restricted scan obtains real identity instead of Windows DirEntry zeros",
+          restricted is not None and len(restricted[0]) == 1 and restricted[0][0][1].st_size == 100)
+    # Hard-linked matching names are not reclaimable and must stay untouched.
+    try:
+        linked = dh2 / "logs" / startup.replace("123456789abc", "123456789abd")
+        os.link(failure, linked)
+        rows = json.loads(run(["--scan", "--target", "dsh", "--json"], {"DSH_HOME":str(dh2)}).stdout)
+        check("T141 hard-linked diagnostic files are not counted", all(i["size_bytes"] == 0 for i in rows))
+        run(["--clean", "--yes", "--target", "dsh", "--ignore-running"], {"DSH_HOME":str(dh2)})
+        check("T142 hard-linked diagnostic files survive", failure.read_bytes() == linked.read_bytes() == b"x"*100)
+    except (OSError, NotImplementedError) as e:
+        print("  SKIP  hard-link checks (platform privileges):", type(e).__name__)
     for d in _tmpdirs:
         shutil.rmtree(d, ignore_errors=True)
 

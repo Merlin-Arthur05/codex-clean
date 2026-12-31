@@ -10,6 +10,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import venv
 from pathlib import Path
 
@@ -39,7 +40,8 @@ def main():
         env = {k: v for k, v in os.environ.items()
                if not k.startswith("CODEX_CLEAN_") and k not in ("PYTHONPATH", "PYTHONHOME")}
         env["PYTHONIOENCODING"] = "utf-8"
-        for name in ("CODEX_HOME", "CLAUDE_HOME", "PI_AGENT_HOME", "XDG_DATA_HOME", "GEMINI_CLI_HOME"):
+        for name in ("CODEX_HOME", "CLAUDE_HOME", "PI_AGENT_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "OPENCODE_TMPDIR",
+                     "GEMINI_CLI_HOME", "DSH_HOME", "ZCODE_DATA_BASE_DIR"):
             env[name] = str(base / name)
         home = Path(env["CODEX_HOME"])
         cache = home / ".tmp" / "cache.bin"
@@ -72,7 +74,29 @@ def main():
         assert dry_run["dry_run"] is True
         assert cache.read_bytes() == b"x" * 4096
         assert protected.read_bytes() == b"preserve me"
-        print("PASS: installed", artifact.name, version, "zero dependencies; scan parity and safe dry-run")
+        targets = json.loads(run(installed + ["--list-targets", "--json"], work, env))
+        assert {i["name"] for i in targets} == {"codex", "claude-code", "pi", "opencode", "gemini", "dsh", "zcode"}
+        for target, agent_home, log, keep in (
+            ("dsh", Path(env["DSH_HOME"]),
+             "logs/startup-2025-01-01T00-00-00.000Z-12345678-1234-1234-1234-123456789abc.log",
+             "sessions/session.v4.jsonl.zstd"),
+            ("zcode", Path(env["ZCODE_DATA_BASE_DIR"]) / ".zcode",
+             "cli/log/zcode-2025-01-01.jsonl", "cli/db/db.sqlite"),
+        ):
+            generated, durable = agent_home / log, agent_home / keep
+            for path in (generated, durable):
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"fixture")
+            old = time.time() - 3 * 86400
+            os.utime(generated, (old, old))
+            args = ["--scan", "--json", "--target", target, "--lang", "en"]
+            assert json.loads(run(standalone + args, work, env)) == json.loads(run(installed + args, work, env))
+            report = json.loads(run(installed + ["--clean", "--yes", "--target", target, "--json",
+                                                  "--ignore-running", "--lang", "en"], work, env))
+            assert report["ok"] and report["actual_freed_bytes"] == 7
+            assert not generated.exists() and durable.read_bytes() == b"fixture"
+        print("PASS: installed", artifact.name, version, "zero dependencies; scan parity, safe dry-run, DSH/ZCode isolation")
+
 
 
 if __name__ == "__main__":

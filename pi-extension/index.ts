@@ -31,7 +31,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 /** Repository layout: <repo>/pi-extension/index.ts -> <repo>/scripts/codex_clean.py */
 const SCRIPT = resolve(HERE, "..", "scripts", "codex_clean.py");
 
-const TARGETS = ["codex", "claude-code", "pi", "all"] as const;
+const TARGETS = ["codex", "claude-code", "pi", "opencode", "gemini", "dsh", "zcode", "all"] as const;
 
 type RunResult = { code: number; stdout: string; stderr: string };
 
@@ -150,22 +150,17 @@ export default function (pi: ExtensionAPI) {
     name: "agent_cache_scan",
     label: "Scan agent caches",
     description:
-      "Read-only scan of AI coding agent caches/logs/WAL (Codex, Claude Code, Pi). " +
+      "Read-only scan of AI coding agent caches/logs/WAL (Codex, Claude Code, Pi, opencode, Gemini CLI, DSH, ZCode). " +
       "Lists regenerable items and their sizes without changing anything.",
-    promptSnippet: "Read-only scan of Codex/Claude Code/Pi caches, logs and WAL files",
+    promptSnippet: "Read-only scan of Codex/Claude Code/Pi/opencode/Gemini CLI/DSH/ZCode caches, logs and WAL files",
     promptGuidelines: [
-      "Use agent_cache_scan when the user asks how much disk space an AI coding agent uses, or asks to check Codex/Claude Code/Pi caches and logs.",
+      "Use agent_cache_scan when the user asks how much disk space an AI coding agent uses, or asks to check Codex/Claude Code/Pi/opencode/Gemini CLI/DSH/ZCode caches and logs.",
       "Prefer agent_cache_scan before agent_cache_clean so the user sees the reclaimable items first.",
     ],
     parameters: Type.Object({
       target: Type.Optional(
         Type.Union(
-          [
-            Type.Literal("codex"),
-            Type.Literal("claude-code"),
-            Type.Literal("pi"),
-            Type.Literal("all"),
-          ],
+          TARGETS.map((target) => Type.Literal(target)),
           { description: "Which agent to inspect. Defaults to codex." },
         ),
       ),
@@ -205,10 +200,10 @@ export default function (pi: ExtensionAPI) {
     name: "agent_cache_clean",
     label: "Clean agent caches",
     description:
-      "Clean regenerable caches/logs of AI coding agents (Codex, Claude Code, Pi). " +
+      "Clean regenerable caches/logs of AI coding agents (Codex, Claude Code, Pi, opencode, Gemini CLI, DSH, ZCode). " +
       "Deletes only whitelisted regenerable items; optionally VACUUMs SQLite databases. " +
       "Never touches conversations, configs or project files.",
-    promptSnippet: "Clean Codex/Claude Code/Pi regenerable caches and logs",
+    promptSnippet: "Clean Codex/Claude Code/Pi/opencode/Gemini CLI/DSH/ZCode regenerable caches and logs",
     promptGuidelines: [
       "Use agent_cache_clean when the user explicitly asks to free space or clean an AI coding agent's cache or logs.",
       "Ask the user which agent to clean if it is ambiguous; agent_cache_clean defaults to codex.",
@@ -216,12 +211,7 @@ export default function (pi: ExtensionAPI) {
     parameters: Type.Object({
       target: Type.Optional(
         Type.Union(
-          [
-            Type.Literal("codex"),
-            Type.Literal("claude-code"),
-            Type.Literal("pi"),
-            Type.Literal("all"),
-          ],
+          TARGETS.map((target) => Type.Literal(target)),
           { description: "Which agent to clean. Defaults to codex." },
         ),
       ),
@@ -307,7 +297,11 @@ export default function (pi: ExtensionAPI) {
     description: "Scan AI coding agent caches and clean them after confirmation",
     handler: async (args, ctx) => {
       const raw = (args || "").trim();
-      const agent = (TARGETS as readonly string[]).includes(raw) ? raw : "codex";
+      if (raw && !(TARGETS as readonly string[]).includes(raw)) {
+        ctx.ui.notify(`Unknown target: ${raw}. Choose ${TARGETS.join(", ")}.`, "error");
+        return;
+      }
+      const agent = raw || "codex";
       const scanned = await runScript(["--scan", "--lang", "en", "--target", agent], ctx.cwd);
       if (scanned.code !== 0) {
         ctx.ui.notify(
@@ -329,7 +323,7 @@ export default function (pi: ExtensionAPI) {
         ctx.cwd,
       );
       if (cleaned.code !== 0) {
-        ctx.ui.notify(`Cleanup failed:\n${cleaned.stderr.trim()}`, "error");
+        ctx.ui.notify(`Cleanup failed (exit ${cleaned.code}):\n${asText(cleaned)}`, "error");
         return;
       }
       ctx.ui.notify(cleaned.stdout.trim() || "Cleanup finished.", "info");
