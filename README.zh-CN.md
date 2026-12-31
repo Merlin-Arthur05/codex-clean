@@ -5,7 +5,7 @@
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](https://github.com/Merlin-Arthur05/codex-clean/blob/main/CONTRIBUTING.md)
 [![CI](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml/badge.svg)](https://github.com/Merlin-Arthur05/codex-clean/actions/workflows/ci.yml)
 
-**一个"先确认再清理"的安全工具：回收 AI 编程 Agent 自身的缓存、日志和 WAL 文件占用的磁盘空间。支持 OpenAI Codex、Claude Code、Pi、opencode 与 Gemini CLI。绝不碰你的对话记录、配置和项目文件。**
+**一个"先确认再清理"的安全工具：回收 AI 编程 Agent 自身的缓存、日志和 WAL 文件占用的磁盘空间。支持 OpenAI Codex、Claude Code、Pi、opencode、Gemini CLI、DeepSeek Harness（DSH）与 ZCode。绝不碰你的对话记录、配置和项目文件。**
 
 [English](https://github.com/Merlin-Arthur05/codex-clean/blob/main/README.md) | 简体中文
 
@@ -18,6 +18,8 @@
 | **Pi** | `~/.pi/agent`（`PI_AGENT_HOME`） | `--target pi` |
 | **opencode** | `~/.local/share/opencode`（`XDG_DATA_HOME`） | `--target opencode` |
 | **Gemini CLI** | `~/.gemini`（`GEMINI_CLI_HOME`） | `--target gemini` |
+| **DeepSeek Harness (DSH)** | `~/.dsh`（`DSH_HOME`） | `--target dsh` |
+| **ZCode** | `~/.zcode`（`ZCODE_DATA_BASE_DIR` 为上一级目录） | `--target zcode` |
 | *以上全部* | — | `--target all` |
 
 每个 Agent 的家目录都在运行时由其环境变量解析，缺失时回落到默认路径——没有任何一处硬编码到某台机器。
@@ -28,7 +30,7 @@
 
 ## 支持的 Agent
 
-`codex-clean` 当前支持 **五个 Agent**，每个都复用同一套"扫描 -> 确认 -> 清理"流程与保护清单安全契约。新增一个 Agent 只需在 `AGENTS` 注册表里加一条记录——差异是**数据而非分支**。
+`codex-clean` 当前支持 **七个 Agent**，每个都复用同一套"扫描 -> 确认 -> 清理"流程与保护清单安全契约。新增一个 Agent 只需在 `AGENTS` 注册表里加一条记录——差异是**数据而非分支**。
 
 | Agent | 状态 | 清理内容 |
 |---|---|---|
@@ -37,6 +39,8 @@
 | **Pi** | 已支持 | `~/.pi/agent` 缓存、临时文件、日志、调试日志 |
 | **opencode** | 已支持 | `log/`、`cache/`、`tmp/`，以及 `opencode.db` 的 WAL |
 | **Gemini CLI** | 已支持 | `~/.gemini` 的 `tmp/`（临时文件与已下载的可执行文件） |
+| **DSH** | 已支持 | 旧启动诊断日志、可重建会话搜索索引 |
+| **ZCode** | 已支持 | 旧 CLI 与桌面按日诊断日志 |
 
 ## 与"通用电脑清理"工具的区别
 
@@ -72,6 +76,8 @@ AI 编程 Agent 的家目录里会不断堆积可再生数据。以 Codex（CLI 
 | **Pi** | `cache/`、`tmp/`、`logs/`、`pi-debug.log` | 自动发现 | 不适用 |
 | **opencode** | `log/`、`cache/`、`tmp/` | `opencode.db`（WAL） | 不适用 |
 | **Gemini CLI** | `tmp/` | 自动发现 | 不适用 |
+| **DSH** | `logs/startup-*.log`、`cache/session-search/` 中的指定索引文件 | 不适用 | 不适用 |
+| **ZCode** | `cli/log/zcode-YYYY-MM-DD.jsonl`、`v2/logs/YYYY-MM-DD.log` | 不适用 | 不适用 |
 
 - **VACUUM** 执行 `PRAGMA wal_checkpoint(TRUNCATE)` + `VACUUM`：保留数据，只回收空间。
 - **自动发现**指扫描时用通配符在 Agent 家目录下查找 `*.sqlite` / `*.sqlite3` / `*.db`，而不是依赖硬编码清单。若某 Agent 没有数据库，该参数会提示"不适用"而非报错。
@@ -86,6 +92,8 @@ AI 编程 Agent 的家目录里会不断堆积可再生数据。以 Codex（CLI 
 - **Pi** —— `sessions/`（对话）、`skills/`、`npm/`（**用户已安装的包**）、`git/`、`bin/`、`tools/`、`prompts/`、`themes/`、`settings.json`、`trust.json`、`auth.json`、`models.json`、`AGENTS.md`、`SYSTEM.md`
 - **opencode** —— `repos/`（用户克隆的仓库）、`config/`、`state/`（锁文件）、`auth.json`
 - **Gemini CLI** —— `settings.json`、`oauth_creds.json`、`google_accounts.json`、`trustedFolders.json`、`commands/`、`skills/`、`agents/`、`policies/`，以及与之共用 `~/.gemini` 的聊天历史——只有 `tmp/` 可再生，其余全部保护
+- **DSH** —— 会话文件、`storages/`（包括会话投影）、`profiles/`、凭据、插件与技能均保留；搜索索引是独立可重建的副本。
+- **ZCode** —— 会话 SQLite、任务/工具输出、附件、缓存、插件、配置与凭据全部保留。官方将通用缓存/工具输出列为暂不可删，不能仅凭目录名判断。
 - **所有 Agent** —— 状态库**内部的数据**（只 VACUUM，绝不删除），以及你的项目文件与工作目录
 
 ### 已知限制
@@ -97,11 +105,14 @@ AI 编程 Agent 的家目录里会不断堆积可再生数据。以 Codex（CLI 
 - **opencode 的路径在 Windows 上出人意料**。opencode 用 `xdg-basedir@5.1.0` 解析目录，而该版本**没有** macOS/Windows 回落，因此 XDG 根在**所有平台**上都被原样使用：数据目录是 `~/.local/share/opencode`，而**不是** `%LOCALAPPDATA%`。它的缓存与临时目录又分属另外的根（`XDG_CACHE_HOME` 与系统临时目录），这正是注册表需要为该 Agent 支持多根的原因。
 - **Pi 的可清理项是"尽力而为"**。Pi 源码只记载了 `~/.pi/agent` 下的用户数据（`sessions/`、`skills/`、`npm/` 为用户安装包、`extensions/` 以及配置文件）。`cache/` / `tmp/` / `logs/` 因其普遍可再生而纳入，且**仅当实际存在时**才会处理；保护清单确保用户数据绝不会被碰。
 
+- **DSH 与 ZCode**：只匹配官方源码明确的诊断文件名，以及 DSH 搜索索引的 64 位十六进制 SHA-256 文件名及 WAL/SHM。默认保留最近 24 小时修改的文件，日期日志再保留当天及未来日期；`--age N` 可进一步收窄。DSH 索引及其伴随文件必须整组过期，请在完全退出 DSH 后清理；若进程检查发现 DSH 仍运行，即使 `--yes` 也会跳过索引清理（显式使用 `--ignore-running` 除外）；搜索时会重建索引，耗时可能增加。两者都不支持会话数据库 VACUUM 或日志库重建。ZCode 默认检查 `~/.zcode`，设置 `ZCODE_DATA_BASE_DIR=/x` 则检查 `/x/.zcode`；不自动跟踪 GUI 自定义路径、其他 CLI 日志路径或 beta 目录。若使用不同的数据/CLI 路径，可分开扫描对应根目录。
+  - 依据：[DSH home 路径](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/util/home-paths/src/index.ts)、[DSH 启动日志](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/apps/cli/src/startup-diagnostics.ts)、[DSH 搜索索引](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/session-search/session-search-sqlite/README.md)、[ZCode 存储清理分类](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/services/src/storage/domain/storageCatalog.ts)、[CLI 日志](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/adapters/src/logging/index.ts)、[桌面日志](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/desktop/src/main/logger.ts)。
+
 ## 安装
 
 ### 通过 pipx 安装 CLI（推荐）
 
-安装后的命令为 `agent-cache-clean`，支持上述五种 Agent。PyPI 的
+安装后的命令为 `agent-cache-clean`，支持上述七种 Agent。PyPI 的
 `codex-clean` 包名属于另一个项目，**不要**将其当作本工具安装。
 
 通过 [PyPI](https://pypi.org/project/agent-cache-clean/) 安装：
@@ -114,7 +125,7 @@ agent-cache-clean --scan
 也可以直接安装本仓库 GitHub Release 提供的 wheel：
 
 ```bash
-pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.10.1/agent_cache_clean-1.10.1-py3-none-any.whl
+pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.11.0/agent_cache_clean-1.11.0-py3-none-any.whl
 agent-cache-clean --scan
 ```
 
@@ -267,28 +278,30 @@ VACUUM 的 `actual_bytes` 是**实测收缩量**（`VACUUM` 前后主库 + WAL +
 
 ## 安装为技能
 
-`codex-clean` 只提供一份 `SKILL.md`，遵循 **Agent Skills 开放标准**，因此同一份主体可用于 Codex、Claude Code 与 Pi，只有安装路径与 frontmatter 不同：
+`codex-clean` 提供英文（`SKILL.md`）和简体中文（`SKILL.zh-CN.md`）两份技能说明，遵循 **Agent Skills 开放标准**。每个技能目录只选择一种语言安装为生效的 `SKILL.md`，并一同复制 `scripts/` 中的 Python 脚本。
 
-| Agent | 安装路径 | 调用方式 |
+| Agent | 安装路径（全新安装） | 调用方式 |
 |---|---|---|
-| **Codex** | `~/.codex/skills/codex-clean/` | 说"清理 Codex 缓存" |
+| **Codex** | `~/.agents/skills/codex-clean/` | 说"清理 Codex 缓存" |
 | **Claude Code** | `~/.claude/skills/codex-clean/` | **`/codex-clean`** |
 | **Pi** | `~/.pi/agent/skills/codex-clean/` | 说"清理 agent 缓存" |
 
+请在仓库根目录执行以下命令。如需英文版，将复制命令的**源文件** `SKILL.zh-CN.md` 换为 `SKILL.md`，目标文件名始终为 `SKILL.md`。若此前已安装在 `~/.codex/skills/codex-clean/`，请沿用原路径而非重复安装。参见 [Codex 当前技能目录说明](https://learn.chatgpt.com/docs/build-skills#where-codex-loads-local-skills)。
+
 ```bash
 # Codex
-mkdir -p ~/.codex/skills/codex-clean
-cp SKILL.zh-CN.md ~/.codex/skills/codex-clean/   # 或 SKILL.md 英文版
-cp -r scripts ~/.codex/skills/codex-clean/
+mkdir -p ~/.agents/skills/codex-clean
+cp SKILL.zh-CN.md ~/.agents/skills/codex-clean/SKILL.md
+cp -r scripts ~/.agents/skills/codex-clean/
 
 # Claude Code —— 目录名即斜杠命令
 mkdir -p ~/.claude/skills/codex-clean
-cp SKILL.zh-CN.md ~/.claude/skills/codex-clean/  # frontmatter 加 `allowed-tools: Bash, Read`
+cp SKILL.zh-CN.md ~/.claude/skills/codex-clean/SKILL.md
 cp -r scripts ~/.claude/skills/codex-clean/
 
 # Pi
 mkdir -p ~/.pi/agent/skills/codex-clean
-cp SKILL.zh-CN.md ~/.pi/agent/skills/codex-clean/
+cp SKILL.zh-CN.md ~/.pi/agent/skills/codex-clean/SKILL.md
 cp -r scripts ~/.pi/agent/skills/codex-clean/
 ```
 

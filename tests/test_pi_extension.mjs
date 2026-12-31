@@ -13,7 +13,8 @@
  * Exit: 0 = passed (or skipped), 1 = failed.
  */
 import { createRequire } from "node:module";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, copyFileSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -128,10 +129,100 @@ try {
 // rather than silently here. That check exists because this list went stale
 // twice -- once for opencode, once for gemini.
 check("list-targets reports every agent",
-  rows.map((x) => x.name).sort().join(",") === "claude-code,codex,gemini,opencode,pi",
+  rows.map((x) => x.name).sort().join(",") === "claude-code,codex,dsh,gemini,opencode,pi,zcode",
   rows.map((x) => x.name).join(","));
 check("pi protected list includes user-installed packages",
   (rows.find((x) => x.name === "pi")?.protected ?? []).includes("npm"));
+
+// Compare both native tool schemas with the CLI registry; only "all" is synthetic.
+const expectedTargets = [...rows.map((x) => x.name), "all"].sort();
+for (const tool of [scan, clean]) {
+  const choices = tool.parameters.properties.target.anyOf.map((x) => x.const).sort();
+  check(`${tool.name} accepts every target`, JSON.stringify(choices) === JSON.stringify(expectedTargets),
+    choices.join(", "));
+}
+
+// Exercise the real extension loader and slash handler with a harmless fake
+// script. Even when confirmation is accepted, it only logs argv and prints
+// fixture output; it never invokes the real cleaner.
+const fixture = mkdtempSync(resolve(tmpdir(), "codex-clean-pi-"));
+try {
+  mkdirSync(resolve(fixture, "pi-extension"));
+  mkdirSync(resolve(fixture, "scripts"));
+  const fakeExt = resolve(fixture, "pi-extension", "index.ts");
+  const log = resolve(fixture, "invocations.jsonl");
+  copyFileSync(EXT, fakeExt);
+  writeFileSync(resolve(fixture, "scripts", "codex_clean.py"), [
+    "import json, pathlib, sys",
+    "args = sys.argv[1:]",
+    "log = pathlib.Path(__file__).resolve().parent.parent / 'invocations.jsonl'",
+    "with log.open('a', encoding='utf-8') as f:",
+    "    f.write(json.dumps(args) + '\\n')",
+    "if '--clean' in args and args[args.index('--target') + 1] == 'codex':",
+    "    print('fixture cleanup failed: 1 item')",
+    "    sys.exit(4)",
+    "print('fixture output')",
+  ].join("\n"));
+  const mock = await pi.discoverAndLoadExtensions([fakeExt], fixture);
+  check("fixture extension loads", (mock.errors?.length ?? 0) === 0,
+    JSON.stringify(mock.errors ?? []));
+  const slash = mock.extensions?.[0]?.commands.get("clean-agents");
+  if (!slash) throw new Error("fixture slash handler not registered");
+
+  async function invoke(args, approve) {
+    writeFileSync(log, "");
+    const confirmations = [], notices = [];
+    await slash.handler(args, {
+      cwd: fixture,
+      ui: {
+        confirm: async (title, message) => {
+          confirmations.push({ title, message });
+          return approve;
+        },
+        notify: (message, level) => notices.push({ message, level }),
+      },
+    });
+    const invocations = readFileSync(log, "utf8").split(/\r?\n/).filter(Boolean).map(JSON.parse);
+    return { confirmations, notices, invocations };
+  }
+
+  for (const [arg, target] of [...expectedTargets.map((x) => [x, x]), ["", "codex"],
+    ["  ", "codex"], [" gemini ", "gemini"]]) {
+    const res = await invoke(arg, false);
+    const expectedScan = ["--scan", "--lang", "en", "--target", target];
+    check(`slash ${JSON.stringify(arg)} scans and confirms only ${target}`,
+      JSON.stringify(res.invocations) === JSON.stringify([expectedScan]) &&
+      res.confirmations.length === 1 &&
+      res.confirmations[0].title === `Clean agent caches (${target})` &&
+      res.notices.some((x) => x.level === "info" && x.message.includes("cancelled")),
+      JSON.stringify(res));
+  }
+  const typo = await invoke("gemni", true);
+  check("unknown slash target rejected before scan or confirmation",
+    typo.invocations.length === 0 && typo.confirmations.length === 0 &&
+    typo.notices.some((x) => x.level === "error" && x.message.includes("gemni")),
+    JSON.stringify(typo));
+
+  for (const target of expectedTargets) {
+    const result = await invoke(target, true);
+    const expected = [
+      ["--scan", "--lang", "en", "--target", target],
+      ["--clean", "--yes", "--vacuum", "--lang", "en", "--target", target],
+    ];
+    check(`approved slash ${target} cleans only that target`,
+      JSON.stringify(result.invocations) === JSON.stringify(expected) &&
+      result.confirmations.length === 1 &&
+      result.confirmations[0].title === `Clean agent caches (${target})`,
+      JSON.stringify(result));
+    if (target === "codex") {
+      check("slash exit 4 shows stdout failure details",
+        result.notices.some((x) => x.level === "error" && x.message.includes("fixture cleanup failed: 1 item")
+          && x.message.includes("exit 4")), JSON.stringify(result.notices));
+    }
+  }
+} finally {
+  rmSync(fixture, { recursive: true, force: true });
+}
 
 const bad = results.filter(([, ok]) => !ok).map(([n]) => n);
 console.log(`\n${results.length - bad.length}/${results.length} passed`);

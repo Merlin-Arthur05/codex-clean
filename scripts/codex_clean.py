@@ -3,13 +3,13 @@
 """Clean regenerable cache/log/WAL files of AI coding agents (whitelist, confirm before clean).
 
 Agents live in the AGENTS registry: codex (default), claude-code, pi,
-opencode and gemini. Per-agent differences (home path, data format, optional capabilities
+opencode, gemini, dsh and zcode. Per-agent differences (home path, data format, optional capabilities
 such as VACUUM) are data, not branches. Protected data (conversations, config,
 projects) is never touched.
 
 Usage: codex_clean.py [--scan | --clean] [--config PATH] [--age N] [--vacuum]
                       [--rebuild-logs]
-                      [--target codex|claude-code|pi|opencode|gemini|all]
+                      [--target codex|claude-code|pi|opencode|gemini|dsh|zcode|all]
                       [--exclude LIST]
                       [--only LIST] [--dry-run] [--list-targets] [--check N]
                       [--ignore-running]
@@ -27,6 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sqlite3
 import stat
@@ -34,10 +35,11 @@ import subprocess
 import sys
 import tempfile
 import time
+from datetime import date
 from pathlib import Path
 
 # Single source of truth: keep in sync with the GitHub release tag.
-VERSION = "1.10.1"
+VERSION = "1.11.0"
 
 # Per-agent registry. Adding an agent = one entry here; nothing else branches on
 # the agent. Paths are relative to the agent home and resolved at scan time.
@@ -225,6 +227,65 @@ AGENTS = {
         "capabilities": {"vacuum": True, "rebuild_logs": False},
         "procs": ["gemini"],
     },
+    "dsh": {
+        "label": "DeepSeek Harness",
+        "home_env": "DSH_HOME",
+        "home_rel": ".dsh",
+        "normalize_home": True,
+        # Upstream home-paths, CLI startup-diagnostics and session-search-sqlite
+        # (deepseek-ai/deepseek-harness c66d095): the SQLite search index is
+        # explicitly disposable and rebuilt from Session records. No other
+        # storage unit or arbitrary SQLite DB is in scope.
+        "deletable": [
+            ("dsh-startup-logs", "logs", "desc.dsh-startup-logs"),
+            ("dsh-search-cache", "cache/session-search", "desc.dsh-search-cache"),
+        ],
+        "restricted": {
+            "dsh-startup-logs": r"startup-(?P<date>\d{4}-\d{2}-\d{2})T\d{2}-\d{2}-\d{2}\.\d{3}Z-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.log",
+            "dsh-search-cache": r"(?P<group>[0-9a-f]{64}\.sqlite)(?:-wal|-shm)?",
+        },
+        "requires_stopped": ["dsh-search-cache"],
+        "protected": [
+            "sessions", "storages", "profiles", "config", "data", "state",
+            ".credentials.yaml", "skills", "plugins", "backups", "attachments",
+        ],
+        "dbs": [],
+        "rebuild_db": None,
+        "discover_dbs": False,
+        "capabilities": {"vacuum": False, "rebuild_logs": False},
+        "procs": ["dsh", "dsh-desktop", "deepseek harness", "deepseek-harness"],
+    },
+    "zcode": {
+        "label": "ZCode",
+        "home_env": "ZCODE_DATA_BASE_DIR",
+        "home_rel": ".zcode",
+        "home_env_mode": "base",
+        "normalize_home": True,
+        # zai-org/ZCode 82a618d: storageCatalog/cleanPlan classify logs as
+        # cleanable (except today's). CLI and desktop loggers use these exact
+        # daily filenames. Tool outputs, caches, data and runtimes are not
+        # safe to delete; never scan their DBs or use broad log globs.
+        "deletable": [
+            ("zcode-cli-logs", "cli/log", "desc.zcode-cli-logs"),
+            ("zcode-desktop-logs", "v2/logs", "desc.zcode-desktop-logs"),
+        ],
+        "restricted": {
+            "zcode-cli-logs": r"zcode-(?P<date>\d{4}-\d{2}-\d{2})\.jsonl",
+            "zcode-desktop-logs": r"(?P<date>\d{4}-\d{2}-\d{2})\.log",
+        },
+        "protected": [
+            "cli/db", "cli/sessions", "cli/artifacts", "cli/agents", "cli/config.json",
+            "cli/plugins", "cli/memories", "cli/exec", "cli/image-cache", "cli/pdf-cache",
+            "v2/sessions", "v2/checkpoints", "v2/credentials.json", "v2/setting.json",
+            "v2/provider_config.json", "v2/crash", "workspace", "security", "agents",
+            "skills", "commands", "cache", "tmp", "lite", "bundled-agents", "computer-use",
+        ],
+        "dbs": [],
+        "rebuild_db": None,
+        "discover_dbs": False,
+        "capabilities": {"vacuum": False, "rebuild_logs": False},
+        "procs": ["zcode", "zcode-cli", "zcode-app-cli", "zcode-beta"],
+    },
 }
 
 
@@ -246,12 +307,16 @@ def agent_home(target: str) -> Path:
     """
     spec = AGENTS[target]
     env = os.environ.get(spec["home_env"])
+    if spec.get("normalize_home") and env is not None:
+        env = env.strip() or None
     if not env:
         base = Path.home() / spec["home_rel"]
     elif spec.get("home_env_mode") == "base":
         base = Path(env) / spec["home_rel"]
     else:
         base = Path(env)
+    if spec.get("normalize_home"):
+        base = base.expanduser().absolute()
     sub = spec.get("home_sub")
     return base / sub if sub else base
 
@@ -349,6 +414,14 @@ _MSGS = {
         "desc.pi-logs": "Pi logs (regenerable; best-effort)",
         "desc.pi-debug-log": "Pi debug log (regenerable)",
         "desc.gemini-tmp": "Gemini CLI temp files + downloaded binaries (regenerable)",
+        "desc.dsh-startup-logs": "DSH startup diagnostic files (older than 24h, not today)",
+        "desc.dsh-search-cache": "DSH disposable session-search index (older than 24h; quit DSH first)",
+        "desc.zcode-cli-logs": "ZCode CLI dated diagnostic logs (older than 24h, not today)",
+        "desc.zcode-desktop-logs": "ZCode desktop dated diagnostic logs (older than 24h, not today)",
+        "restricted.unsafe": "Log/cache directory is missing, linked or inaccessible; skipped",
+        "restricted.deleted": "Removed {n} eligible files ({size})",
+        "restricted.running": "Quit the agent before removing its search index; skipped",
+
         "desc.opencode-log": "opencode log directory (regenerable)",
         "desc.opencode-cache": "opencode cache incl. downloaded binaries (re-downloadable)",
         "desc.opencode-tmp": "opencode temp files (regenerable)",
@@ -445,6 +518,14 @@ _MSGS = {
         "desc.pi-logs": "Pi 日志(可再生; 尽力而为)",
         "desc.pi-debug-log": "Pi 调试日志(可再生)",
         "desc.gemini-tmp": "Gemini CLI 临时文件与已下载的可执行文件(可再生)",
+        "desc.dsh-startup-logs": "DSH 启动诊断日志（超过24小时且非当天）",
+        "desc.dsh-search-cache": "DSH 可重建会话搜索索引（超过24小时；请先退出 DSH）",
+        "desc.zcode-cli-logs": "ZCode CLI 按日诊断日志（超过24小时且非当天）",
+        "desc.zcode-desktop-logs": "ZCode 桌面按日诊断日志（超过24小时且非当天）",
+        "restricted.unsafe": "日志/缓存目录不存在、为链接或不可访问，已跳过",
+        "restricted.deleted": "删除 {n} 个符合条件的文件 ({size})",
+        "restricted.running": "请完全退出 Agent 后再清理搜索索引，已跳过",
+
         "desc.opencode-log": "opencode 日志目录(可再生)",
         "desc.opencode-cache": "opencode 缓存, 含已下载的可执行文件(可重新下载)",
         "desc.opencode-tmp": "opencode 临时文件(可再生)",
@@ -631,6 +712,98 @@ def _planned_action(kind: str, path: str, reclaim_bytes: int, days: int) -> dict
     }
 
 
+def _plain_path(st, directory=False):
+    """Reject links/reparse points, including Windows junctions."""
+    if getattr(st, "st_file_attributes", 0) & getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0):
+        return False
+    return stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)
+
+
+def _restricted_dir(home: Path, path: Path) -> bool:
+    """Never traverse a linked agent root or any linked child directory."""
+    try:
+        relative = path.relative_to(home)
+        if not _plain_path(home.lstat(), directory=True):
+            return False
+        for part in relative.parts:
+            home = home / part
+            if not _plain_path(home.lstat(), directory=True):
+                return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _restricted_stats(home: Path, path: Path, pattern: str, days: int):
+    """List only direct, regular files matching an upstream filename contract.
+
+    All new restricted targets keep at least the past 24h. Dated log files
+    also keep today/future dates regardless of mtime. SQLite index companions
+    are selected together; a newer companion protects its entire group.
+    Returns (eligible [(Path, stat)], total bytes, total count) or None.
+    """
+    if not _restricted_dir(home, path):
+        return None
+    cutoff = time.time() - max(days, 1) * 86400
+    today = date.today()
+    groups = {}
+    blocked = set()
+    total = count = 0
+    try:
+        with os.scandir(path) as entries:
+            for e in entries:
+                match = re.fullmatch(pattern, e.name)
+                if not match:
+                    continue
+                fields = match.groupdict()
+                group = fields.get("group") or e.name
+                st = e.stat(follow_symlinks=False)
+                if not _plain_path(st) or st.st_nlink != 1:
+                    blocked.add(group)
+                    continue
+                old = st.st_mtime < cutoff
+                if fields.get("date"):
+                    try:
+                        old = old and date.fromisoformat(fields["date"]) < today
+                    except ValueError:
+                        continue
+                groups.setdefault(group, []).append((Path(e.path), st, old))
+                total += st.st_size
+                count += 1
+    except OSError:
+        return None
+    files = [(p, st) for group, members in groups.items()
+             if group not in blocked and all(old for _, _, old in members)
+             for p, st, _ in members]
+    return files, total, count
+
+
+def _delete_restricted(home: Path, path: Path, pattern: str, days: int):
+    # Re-evaluate eligibility after confirmation. Never fall back to recursive
+    # deletion and never chmod a candidate that has become a link.
+    result = _restricted_stats(home, path, pattern, days)
+    if result is None:
+        return False, _t("restricted.unsafe"), 0
+    files, _, _ = result
+    freed = removed = failed = 0
+    for file, scanned in files:
+        try:
+            if not _restricted_dir(home, path):
+                raise OSError("linked directory")
+            st = file.lstat()
+            if not _plain_path(st) or st.st_nlink != 1 or (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns) != (
+                    scanned.st_dev, scanned.st_ino, scanned.st_size, scanned.st_mtime_ns):
+                raise OSError("file changed during cleanup")
+            file.unlink()
+            removed += 1
+            freed += st.st_size
+        except OSError:
+            failed += 1
+    if failed:
+        return False, _t("delete_partial", n=failed, err=""), freed
+    return True, _t("restricted.deleted", n=removed, size=human(freed)), freed
+
+
 def scan(age_days: int = 0, target: str = "codex"):
     spec = AGENTS.get(target) or AGENTS["codex"]
     home = agent_home(target)
@@ -638,21 +811,30 @@ def scan(age_days: int = 0, target: str = "codex"):
     items = []
     for name, rel, dkey in spec["deletable"]:
         path = resolve_item_path(target, home, rel)
-        eb, ec, tb, tc = _age_stats(path, age_days)
+        pattern = spec.get("restricted", {}).get(name)
+        effective_age = max(age_days, 1) if pattern else age_days
+        if pattern:
+            restricted = _restricted_stats(home, path, pattern, effective_age)
+            files, tb, tc = restricted if restricted is not None else ([], 0, 0)
+            eb, ec = sum(st.st_size for _, st in files), len(files)
+            exists = restricted is not None
+        else:
+            eb, ec, tb, tc = _age_stats(path, age_days)
+            exists = path.exists()
         # With an age filter only the eligible bytes are actually reclaimable.
-        sz = eb if age_days > 0 else tb
-        action = (_t("action.delete_aged", days=age_days, size=human(sz))
-                  if age_days > 0 else _t("action.delete", size=human(sz)))
+        sz = eb if effective_age > 0 else tb
+        action = (_t("action.delete_aged", days=effective_age, size=human(sz))
+                  if effective_age > 0 else _t("action.delete", size=human(sz)))
         items.append({
             "kind": "delete", "name": name, "path": str(path), "agent": target,
             "desc": _t(dkey), "size_bytes": sz, "size": human(sz),
-            "exists": path.exists(), "action": action,
-            "age_filter_days": age_days if age_days > 0 else None,
+            "exists": exists, "action": action,
+            "age_filter_days": effective_age if effective_age > 0 else None,
             "eligible_bytes": eb, "eligible_size": human(eb),
             "eligible_files": ec, "total_files": tc,
             "total_bytes": tb, "total_size": human(tb),
             "reclaimable_bytes": sz,
-            "planned_action": _planned_action("delete", str(path), sz, age_days),
+            "planned_action": _planned_action("delete", str(path), sz, effective_age),
             "safe": True,
         })
     if caps["vacuum"]:
@@ -1223,7 +1405,8 @@ def main():
             continue
         _sp = AGENTS.get(it.get("agent", "codex"), AGENTS["codex"])
         if it["kind"] == "delete":
-            candidates.append(it)
+            if it["name"] not in _sp.get("restricted", {}) or it["eligible_files"] > 0:
+                candidates.append(it)
         elif it["kind"] == "vacuum" and args.vacuum and _sp["capabilities"]["vacuum"]:
             candidates.append(it)
         elif it["kind"] == "rebuild" and args.rebuild_logs and _sp["capabilities"]["rebuild_logs"]:
@@ -1329,7 +1512,15 @@ def main():
             continue
         est = it["size_bytes"]
         if it["kind"] == "delete":
-            if args.age > 0:
+            target = it.get("agent", "codex")
+            pattern = AGENTS[target].get("restricted", {}).get(it["name"])
+            if pattern:
+                if (it["name"] in AGENTS[target].get("requires_stopped", [])
+                        and not args.ignore_running and running_agents([target])):
+                    ok, msg, got = False, _t("restricted.running"), 0
+                else:
+                    ok, msg, got = _delete_restricted(agent_home(target), Path(it["path"]), pattern, args.age)
+            elif args.age > 0:
                 ok, msg, got = delete_item_aged(Path(it["path"]), args.age)
             else:
                 ok, msg, got = delete_item(Path(it["path"]))
