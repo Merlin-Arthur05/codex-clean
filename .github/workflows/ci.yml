@@ -27,6 +27,9 @@ jobs:
             python: "3.8"
           - os: macos-15-intel
             python: "3.8"
+          # Verify modern Python on Intel as well as Apple Silicon.
+          - os: macos-15-intel
+            python: "3.13"
     steps:
       - uses: actions/checkout@v4
 
@@ -69,13 +72,21 @@ jobs:
           python scripts/codex_clean.py --list-targets
           python scripts/codex_clean.py --clean --yes --dry-run --lang en
 
+      - name: macOS native process and default-home integration
+        if: runner.os == 'macOS'
+        run: python tests/test_macos.py
+
       - name: Smoke scan across every agent
         shell: bash
         run: python scripts/codex_clean.py --scan --target all --lang en
 
   pi-extension:
-    name: Pi extension load test
-    runs-on: ubuntu-latest
+    name: Pi extension load test / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, macos-15-intel]
     steps:
       - uses: actions/checkout@v4
 
@@ -92,5 +103,13 @@ jobs:
       - name: Install Pi
         run: npm install --ignore-scripts --no-audit --no-fund @earendil-works/pi-coding-agent
 
-      - name: Load extension through Pi
-        run: node tests/test_pi_extension.mjs
+      - name: Load extension through Pi on a throwaway home
+        shell: bash
+        run: |
+          fixture="$(mktemp -d)"
+          export HOME="$fixture" PI_CODING_AGENT_DIR="$fixture/pi-loader"
+          export CODEX_HOME="$fixture/codex" CLAUDE_HOME="$fixture/claude" PI_AGENT_HOME="$fixture/pi"
+          export XDG_DATA_HOME="$fixture/data" XDG_CACHE_HOME="$fixture/cache"
+          export OPENCODE_TMPDIR="$fixture/tmp" GEMINI_CLI_HOME="$fixture/gemini"
+          export DSH_HOME="$fixture/dsh" ZCODE_DATA_BASE_DIR="$fixture/zcode"
+          CODEX_CLEAN_REQUIRE_PI=1 node tests/test_pi_extension.mjs

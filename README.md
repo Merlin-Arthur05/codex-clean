@@ -111,7 +111,36 @@ Verified constraints of the agents themselves, not gaps in the tool.
 - **DSH and ZCode**: only verified diagnostic filenames and DSH's SHA-256-named disposable SQLite search index files (including WAL/SHM) are eligible. Files modified within the last 24 hours are always preserved, dated logs also preserve today/future dates, and `--age N` can narrow further. All files in a search-index group must be old; completely quit DSH first. If the best-effort process probe detects DSH, index cleanup is skipped even with `--yes` (unless `--ignore-running` was explicitly set). Search rebuilds its index as needed, which may take time. Neither target supports VACUUM of session databases or log-DB rebuild. ZCode scans `~/.zcode` by default, or `/x/.zcode` when `ZCODE_DATA_BASE_DIR=/x`; it does not auto-discover custom GUI paths, alternate CLI logger paths or beta directories. Scan different roots separately when needed.
   - Sources: [DSH home paths](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/util/home-paths/src/index.ts), [DSH startup diagnostics](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/apps/cli/src/startup-diagnostics.ts), [DSH search index](https://github.com/deepseek-ai/deepseek-harness/blob/c66d0951286d8351e85186dc50d660ae2703ba4c/packages/session-search/session-search-sqlite/README.md), [ZCode storage catalog](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/services/src/storage/domain/storageCatalog.ts), [CLI logger](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli/packages/adapters/src/logging/index.ts), [desktop logger](https://github.com/zai-org/ZCode/blob/82a618d43999f50b22115cfba5d602ec2c6b9e8b/packages/desktop/src/main/logger.ts).
 
+## macOS support
+
+The same pure-Python CLI runs on Apple Silicon (arm64) and Intel (x86_64)
+Macs, as well as Windows and Linux. CI covers both Mac architectures and
+exercises all seven targets, the installed CLI, and the Pi extension.
+
+- CLI and desktop agents use the same documented agent data roots shown
+  above. opencode uses XDG data/cache paths and the OS temporary directory
+  (including macOS's per-user `TMPDIR`); it does not use `~/Library` as its data root.
+- The running-process check recognizes app-bundle executable paths, including
+  spaces. It is best-effort: fully quit the selected agent with **Cmd+Q**
+  before cleaning. No `sudo`, Full Disk Access, or Accessibility permission
+  is needed for the default user-owned roots.
+- The whitelist is deliberately unchanged. The tool does **not** scan
+  `~/Library/Application Support`, `~/Library/Caches`, app bundles,
+  Keychain, system caches, or arbitrary desktop app profiles.
+
 ## Install
+
+On macOS, with [Homebrew](https://brew.sh/) already installed, set up
+[pipx](https://pipx.pypa.io/stable/how-to/install-pipx.html) first:
+
+```bash
+brew install pipx
+pipx ensurepath
+```
+
+Open a new Terminal tab, then use the installation commands below. If using
+the standalone script on macOS or Linux, use `python3` in place of
+`python` in the examples. Python 3.8+ is required.
 
 ### Install the CLI with pipx (recommended)
 
@@ -129,7 +158,7 @@ agent-cache-clean --scan
 Or install our wheel directly from the GitHub release:
 
 ```bash
-pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.11.0/agent_cache_clean-1.11.0-py3-none-any.whl
+pipx install https://github.com/Merlin-Arthur05/codex-clean/releases/download/v1.11.1/agent_cache_clean-1.11.1-py3-none-any.whl
 agent-cache-clean --scan
 ```
 
@@ -267,7 +296,7 @@ the `--help` screen) is localized. Resolution order: `--lang` argument → `CODE
 
 ### Running-process check
 
-Before cleaning, the tool checks whether the selected agent is still running. A live process may hold open handles on deleted files, so the space only comes back once it exits. On a hit it prints a warning — to stderr in `--json` mode, so stdout stays parseable. Interactively it asks for confirmation; with `--yes` it warns and continues, so unattended jobs are never blocked. Use `--ignore-running` to skip the check. Detection is best-effort and stdlib-only (`tasklist` on Windows, `/proc` on Linux, `ps` on macOS): if it fails, nothing is reported and cleaning proceeds.
+Before cleaning, the tool checks whether the selected agent is still running. A live process may hold open handles on deleted files, so the space only comes back once it exits. On a hit it prints a warning — to stderr in `--json` mode, so stdout stays parseable. Interactively it asks for confirmation; with `--yes` it warns and continues, except for DSH search-index cleanup which is skipped when DSH is detected. Use `--ignore-running` to skip the check. Detection is best-effort and stdlib-only (`tasklist` on Windows, `/proc` on Linux, `ps` on macOS): if it fails, nothing is reported and cleaning proceeds.
 
 ### Symlinks and truthful reporting
 
@@ -333,7 +362,7 @@ This registers:
 - **Tools** — `agent_cache_scan`, `agent_cache_clean`, `agent_cache_targets`
 - **Command** — `/clean-agents` (scan → confirm → clean)
 
-The extension is a thin wrapper that shells out to the same Python script, so its behaviour is identical across agents. It resolves `python3` / `py -3` / `python` at runtime and never assumes a fixed interpreter path.
+The extension is a thin wrapper that shells out to the same Python script, so its behaviour is identical across agents. It resolves `python3` / `py -3` / `python` at runtime and does not require a fixed interpreter path. On macOS it also tries the standard Homebrew Python locations when PATH does not provide Python 3.8+. To explicitly select a Python executable, set `CODEX_CLEAN_PYTHON` to its full path (spaces are supported).
 
 ## Roadmap / Ideas
 

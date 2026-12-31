@@ -943,6 +943,29 @@ def main() -> int:
         check("T142 hard-linked diagnostic files survive", failure.read_bytes() == linked.read_bytes() == b"x"*100)
     except (OSError, NotImplementedError) as e:
         print("  SKIP  hard-link checks (platform privileges):", type(e).__name__)
+    # BSD ps may return an absolute path containing spaces. Preserve whole
+    # executable names, strip the directory, and avoid substring matches.
+    out = types.SimpleNamespace(returncode=0, stdout=(
+        "/Applications/Codex.app/Contents/MacOS/Codex\n"
+        "/Applications/DeepSeek Harness.app/Contents/MacOS/DeepSeek Harness\n"
+        "/opt/homebrew/bin/opencode\n"
+        "/Applications/Pi.app/Contents/MacOS/pycharm\n"
+        "/Applications/ZCode.app/Contents/MacOS/ZCode Helper\n"
+        "/usr/local/bin/claude\n"))
+    import importlib
+    _ccx = importlib.reload(_ccx)
+    with patch.object(_ccx.sys, "platform", "darwin"), patch.object(_ccx.os, "name", "posix"), \
+         patch.object(_ccx.os.path, "isdir", return_value=False), \
+         patch.object(_ccx.subprocess, "run", return_value=out) as ps:
+        hits = dict(_ccx.running_agents(["codex", "claude-code", "pi", "opencode", "dsh", "zcode"]))
+        check("T143 macOS BSD ps recognizes full executable paths",
+              hits == {"Codex": ["codex"], "Claude Code": ["claude"], "opencode": ["opencode"],
+                       "DeepSeek Harness": ["deepseek harness"]}, str(hits))
+        check("T144 macOS process probe requests untruncated executable names",
+              ps.call_args.args[0] == ["/bin/ps", "-axww", "-o", "comm="], str(ps.call_args))
+        ps.return_value = types.SimpleNamespace(returncode=1, stdout="codex")
+        check("T145 macOS failed ps probe ignores partial output",
+              _ccx.running_agents(["codex"]) == [])
     for d in _tmpdirs:
         shutil.rmtree(d, ignore_errors=True)
 
