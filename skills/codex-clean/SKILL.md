@@ -112,6 +112,16 @@ Execute `scripts/codex_clean.py` from the skill directory with any available Pyt
 python "<skill>\scripts\codex_clean.py" --scan
 ```
 
+On macOS (Apple Silicon or Intel) and Linux, use Python 3.8+:
+
+```bash
+python3 "<skill>/scripts/codex_clean.py" --scan
+```
+
+On macOS fully quit the agent with Cmd+Q before cleaning. Never scan app bundles,
+Keychain, general `~/Library` caches or application profiles; use the same
+explicit agent roots and whitelist listed above. No root permissions required.
+
 - `--scan` — read-only scan (safe, default)
 - `--clean` — interactive per-item confirmation
 - `--clean --yes` — skip interaction, clean all "delete + WAL" safe items

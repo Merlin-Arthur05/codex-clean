@@ -93,6 +93,16 @@ Claude Code 与 Pi 不声明固定库清单：扫描时自动发现其家目录�
 python "<skill>\scripts\codex_clean.py" --scan
 ```
 
+macOS（Apple Silicon / Intel）和 Linux 使用 Python 3.8+：
+
+```bash
+python3 "<skill>/scripts/codex_clean.py" --scan
+```
+
+macOS 清理前用 Cmd+Q 完全退出目标 Agent。仅清理上方白名单中的 Agent
+专属目录，不扫描应用程序包、钥匙串、任意 `~/Library` 缓存或应用配置；
+无需 root 权限。
+
 - `--scan`：只读扫描（安全，默认）
 - `--clean`：进入逐项确认模式（交互选择要清理的项）
 - `--clean --yes`：跳过交互，清理全部“纯删除 + WAL”安全项
