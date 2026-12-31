@@ -1,12 +1,12 @@
 ---
 name: codex-clean
 allowed-tools: Bash, Read
-description: "Runtime cache/log cleaner for AI coding agents — targets ONLY regenerable data produced by the agents themselves (~/.codex, ~/.claude, ~/.pi/agent). Completely different from generic PC cleaners (qing-li-dian-nao): it never scans your disk, organizes files, or touches project directories. Use when: an AI coding agent's disk usage ballooned, its logs/temp files piled up, logs_2.sqlite and its WAL are huge, or it is driving heavy SSD writes. Triggers: 清理Codex缓存, Codex日志太多, Codex占空间, codex cache clean, codex log clean, codex SSD占用, clean up codex, 清理Claude缓存, 清理Pi缓存. Unique capabilities: (1) SQLite VACUUM + WAL checkpoint(TRUNCATE) on Codex databases — a Codex-specific remedy for log-DB/WAL bloat that generic cleaners lack; (2) logs_2.sqlite (diagnostics only, not conversations) can be backed up and rebuilt when over 100MB; (3) bilingual en/zh output that follows the client language (--lang / CODEX_CLEAN_LANG); (4) pure stdlib, zero dependencies; (5) --age N removes only temp files older than N days, preserving recent files so in-use caches are not deleted; (6) --json emits a per-item planned_action preview plus an estimated-vs-actual freed-bytes report; (7) one --target flag selects codex, claude-code, pi, opencode, or all; (8) a pre-clean running-process check warns when the agent still holds file handles. Safety boundary: deletes only rebuildable caches, VACUUMs databases without deleting rows, and never touches conversation history (sessions/), state/memory/goals DB contents, auth.json/config.toml/settings.json, bin/runtimes executables, installed packages, or user projects. Defaults to a read-only scan and confirms each item before cleaning."
+description: "Scan AI coding agents' own regenerable caches, temporary files, diagnostic logs and SQLite WAL files when disk usage or SSD writes grow (清理Codex缓存、Codex日志太多、Codex占空间). Supports Codex, Claude Code, Pi, opencode, Gemini CLI, DSH and ZCode. Codex-specific options include SQLite VACUUM and WAL checkpoint, plus separately confirmed diagnostic log database rebuilds. Start with a read-only scan; confirm each item before cleanup. Do not use for whole-disk cleaning or for deleting conversations, database contents, settings, credentials, installed packages, binaries or project files."
 ---
 
 # Agent Cache & Log Cleaner
 
-[English](SKILL.md) | [简体中文](SKILL.zh-CN.md)
+[English](https://github.com/Merlin-Arthur05/codex-clean/blob/main/SKILL.md) | [简体中文](https://github.com/Merlin-Arthur05/codex-clean/blob/main/SKILL.zh-CN.md)
 
 Frees disk space by removing or shrinking the regenerable caches, logs, and WAL
 files that AI coding agents create for themselves:
@@ -18,6 +18,8 @@ files that AI coding agents create for themselves:
 | **Pi** | `~/.pi/agent` (`PI_AGENT_HOME`) | `--target pi` |
 | **opencode** | `~/.local/share/opencode` (`XDG_DATA_HOME`) | `--target opencode` |
 | **Gemini CLI** | `~/.gemini` (`GEMINI_CLI_HOME`) | `--target gemini` |
+| **DeepSeek Harness (DSH)** | `~/.dsh` (`DSH_HOME`) | `--target dsh` |
+| **ZCode** | `~/.zcode` (`ZCODE_DATA_BASE_DIR` is its parent) | `--target zcode` |
 | all of the above | — | `--target all` |
 
 Codex is the primary target and has the deepest support (SQLite VACUUM, log-DB
@@ -82,8 +84,11 @@ protected-list safety contract.
 | `opencode-log` | `~/.local/share/opencode/log` | opencode logs |
 | `opencode-cache` | `$XDG_CACHE_HOME/opencode` or `~/.cache/opencode` | separate XDG root |
 | `opencode-tmp` | `<os-tmpdir>/opencode` | separate temp root (`OPENCODE_TMPDIR` overrides) |
-| `gemini-tmp` | `~/.gemini/tmp` | scratch + downloaded binaries; **the only regenerable
-  part of `~/.gemini`**, which otherwise mixes config, credentials and chat history |
+| `gemini-tmp` | `~/.gemini/tmp` | scratch + downloaded binaries; **the only regenerable part of `~/.gemini`**, which otherwise mixes config, credentials and chat history |
+| `dsh-startup-logs`, `dsh-search-cache` | `~/.dsh/logs/`, `cache/session-search/` | old startup diagnostics and disposable search indexes (whole group must be old; quit DSH first) |
+| `zcode-cli-logs`, `zcode-desktop-logs` | `~/.zcode/cli/log/`, `v2/logs/` | old daily diagnostics; preserve today and the last 24h |
+
+DSH and ZCode use exact verified filenames, preserve recent files and never clean session, credential, tool output or configuration data. No VACUUM for either target.
 
 **B. Database VACUUM + WAL cleanup (data kept, space reclaimed)**
 Codex: runs `PRAGMA wal_checkpoint(TRUNCATE)` + `VACUUM` on
@@ -112,7 +117,7 @@ python "<skill>\scripts\codex_clean.py" --scan
 - `--clean --yes` — skip interaction, clean all "delete + WAL" safe items
 - `--clean --yes --vacuum` — additionally VACUUM the databases (recommended full clean)
 - `--clean --yes --rebuild-logs` — additionally allow rebuilding an oversized log DB (>100 MB, backs up first; Codex only)
-- `--target codex|claude-code|pi|opencode|gemini|all` — which agent's data to clean (default `codex`)
+- `--target codex|claude-code|pi|opencode|gemini|dsh|zcode|all` — which agent's data to clean (default `codex`)
 - `--ignore-running` — skip the pre-clean check for a running agent process
 - `--version` — print `codex-clean <version>` and exit
 - `--config PATH` — read settings from a JSON file (CLI > env > file > default); the file

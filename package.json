@@ -1,9 +1,9 @@
 {
   "name": "codex-clean",
-  "version": "1.10.1",
+  "version": "1.11.0",
   "private": true,
   "type": "module",
-  "description": "Safe, confirm-before-clean disk-space reclaimer for AI coding agents (Codex, Claude Code, Pi).",
+  "description": "Safe, confirm-before-clean disk-space reclaimer for AI coding agents (Codex, Claude Code, Pi, opencode, Gemini CLI, DSH, ZCode).",
   "license": "MIT",
   "keywords": [
     "pi-package",

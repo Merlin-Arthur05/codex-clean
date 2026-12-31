@@ -7,6 +7,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-31
+
+### Added
+- DeepSeek Harness (`--target dsh`): exact startup diagnostic filenames and
+  disposable SHA-256 session-search index groups (including WAL/SHM).
+- ZCode (`--target zcode`): exact daily CLI JSONL and desktop log filenames.
+  General caches, tool outputs, sessions, credentials, config and runtimes
+  remain protected. Both targets preserve files modified within the last
+  24 hours, and dated logs from today/future dates. No DB auto-discovery.
+- Restricted non-recursive file rules reject linked directories/reparse points,
+  match upstream filenames and keep SQLite index companions together for age filtering.
+- New targets appear in the CLI, Pi scan/clean tools, slash command, and bilingual skills.
+
+### Fixed
+- Pi no longer silently falls back to Codex for explicit unknown targets;
+  slash-command cleanup errors show the exit code and stdout/stderr.
+- Chinese skill installation uses the required `SKILL.md` filename for both locales;
+  English skill metadata fits the Agent Skills specification.
+
+
 ## [1.10.1] - 2026-12-27
 
 ### Fixed
